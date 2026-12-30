@@ -476,7 +476,10 @@ mod tests {
         fs::create_dir_all(root.join("Outside")).unwrap();
         fs::write(root.join("Outside/important.txt"), "keep").unwrap();
         let link = root.join("App/link");
-        let linked = crate::utils::create_symlink(&root.join("Outside"), &link).is_ok();
+        let linked = crate::utils::create_symlink(&root.join("Outside"), &link).is_ok()
+            && entry_kind(&link)
+                .map(|kind| kind == EntryKind::Link)
+                .unwrap_or(false);
         if !linked {
             eprintln!("links cannot be created on this machine; link-specific checks skipped");
         }
@@ -485,7 +488,10 @@ mod tests {
         // never followed (with or without a link the tree itself is 1500 bytes).
         let (bytes, complete) = measure(&root.join("App"), &SizeLimits::default());
         assert!(complete);
-        assert_eq!(bytes, 1500, "link target is not measured");
+        assert_eq!(
+            bytes, 1500,
+            "the tree itself is 1500 bytes and a link (created: {linked}) must not pull in its target"
+        );
         let (bytes, complete) = measure(
             &root.join("App"),
             &SizeLimits {
@@ -548,7 +554,11 @@ mod tests {
             );
             return;
         }
-        assert_eq!(entry_kind(&junction).unwrap(), EntryKind::Link);
+        assert_eq!(
+            entry_kind(&junction).unwrap(),
+            EntryKind::Link,
+            "a junction is a reparse point"
+        );
         assert!(find_link_within(root).unwrap().is_some());
         delete_tree_no_follow(&junction).unwrap();
         assert!(!junction.exists());

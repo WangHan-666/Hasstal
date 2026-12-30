@@ -90,6 +90,14 @@ pub(crate) fn create_junction(
         }
     }
 
+    /// Whether `link` exists and really is a reparse point (guards against a tool
+    /// reporting success without having created the junction).
+    fn junction_created(link: &std::path::Path) -> bool {
+        crate::windows::filesystem::entry_kind(link)
+            .map(|kind| kind == crate::windows::filesystem::EntryKind::Link)
+            .unwrap_or(false)
+    }
+
     let mut errors: Vec<String> = Vec::new();
 
     match try_run("mklink", || {
@@ -97,12 +105,15 @@ pub(crate) fn create_junction(
         command.args(["/C", "mklink", "/J"]).arg(link).arg(target);
         command
     }) {
-        Ok(()) => return Ok(()),
+        Ok(()) if junction_created(link) => return Ok(()),
+        Ok(()) => errors.push("mklink reported success but no reparse point exists".to_string()),
         Err(error) => errors.push(error),
     }
 
+    // `-ErrorAction Stop` matters: a non-terminating cmdlet error would otherwise leave
+    // the process exit code at 0 and look like success.
     let script = format!(
-        "New-Item -ItemType Junction -Path '{}' -Value '{}' | Out-Null",
+        "New-Item -ItemType Junction -Path '{}' -Value '{}' -ErrorAction Stop | Out-Null",
         link.display(),
         target.display()
     );
@@ -111,7 +122,10 @@ pub(crate) fn create_junction(
         command.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
         command
     }) {
-        Ok(()) => return Ok(()),
+        Ok(()) if junction_created(link) => return Ok(()),
+        Ok(()) => {
+            errors.push("powershell reported success but no reparse point exists".to_string())
+        }
         Err(error) => errors.push(error),
     }
 
