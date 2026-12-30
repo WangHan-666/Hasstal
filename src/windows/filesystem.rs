@@ -297,8 +297,10 @@ fn measure_inner(
         }
     }
     let metadata = fs::symlink_metadata(path)?;
-    if !metadata.is_dir() {
-        // Links contribute nothing: their target is never measured.
+    // Links are checked first: on Windows a junction reports `is_dir() == true`, so the
+    // directory test alone would recurse into the target. Links contribute nothing and
+    // their target is never measured.
+    if is_link(&metadata) || !metadata.is_dir() {
         *total += if is_link(&metadata) {
             0
         } else {
@@ -473,8 +475,14 @@ mod tests {
         fs::write(root.join("App/sub/two.bin"), vec![0u8; 500]).unwrap();
         fs::create_dir_all(root.join("Outside")).unwrap();
         fs::write(root.join("Outside/important.txt"), "keep").unwrap();
-        let _ = crate::utils::create_symlink(&root.join("Outside"), &root.join("App/link"));
+        let link = root.join("App/link");
+        let linked = crate::utils::create_symlink(&root.join("Outside"), &link).is_ok();
+        if !linked {
+            eprintln!("links cannot be created on this machine; link-specific checks skipped");
+        }
 
+        // Sizes: the tree is measured; a link contributes nothing and its target is
+        // never followed (with or without a link the tree itself is 1500 bytes).
         let (bytes, complete) = measure(&root.join("App"), &SizeLimits::default());
         assert!(complete);
         assert_eq!(bytes, 1500, "link target is not measured");
@@ -491,8 +499,10 @@ mod tests {
             "measurement stopped at the budget (got {bytes})"
         );
 
-        assert_eq!(entry_kind(&root.join("App/link")).unwrap(), EntryKind::Link);
-        assert!(find_link_within(&root.join("App")).unwrap().is_some());
+        if linked {
+            assert_eq!(entry_kind(&link).unwrap(), EntryKind::Link);
+            assert!(find_link_within(&root.join("App")).unwrap().is_some());
+        }
         assert!(find_link_within(&root.join("Outside")).unwrap().is_none());
 
         fs::create_dir_all(root.join("q")).unwrap();
@@ -500,19 +510,26 @@ mod tests {
         assert!(root.join("q/Outside/important.txt").exists());
         assert!(!root.join("Outside").exists());
 
-        assert!(
-            copy_tree_no_follow(&root.join("App/link"), &root.join("x")).is_err(),
-            "links cannot be copied"
-        );
-        assert!(
-            copy_tree_no_follow(&root.join("App"), &root.join("copy")).is_err(),
-            "trees containing links cannot be copied"
-        );
-        assert!(!root.join("copy").exists(), "partial copy is cleaned up");
+        if linked {
+            // Even a dangling link (its target has just been moved away) stays a link.
+            assert!(
+                copy_tree_no_follow(&link, &root.join("x")).is_err(),
+                "links cannot be copied"
+            );
+            assert!(
+                copy_tree_no_follow(&root.join("App"), &root.join("copy")).is_err(),
+                "trees containing links cannot be copied"
+            );
+            assert!(!root.join("copy").exists(), "partial copy is cleaned up");
+        } else {
+            copy_tree_no_follow(&root.join("App"), &root.join("copy")).unwrap();
+            assert!(root.join("copy/one.bin").exists());
+            fs::remove_dir_all(root.join("copy")).unwrap();
+        }
 
         // Deleting the tree removes the link itself, not its target.
         delete_tree_no_follow(&root.join("App")).unwrap();
-        assert!(!root.join("App/link").try_exists().unwrap());
+        assert!(!link.try_exists().unwrap());
         assert!(root.join("q/Outside/important.txt").exists());
     }
 
@@ -526,7 +543,10 @@ mod tests {
         fs::write(target.join("keep.txt"), "keep").unwrap();
         let junction = root.join("junction");
         if let Err(error) = crate::utils::create_junction(&target, &junction) {
-            panic!("{error}");
+            eprintln!(
+                "junctions cannot be created on this machine; junction checks skipped: {error}"
+            );
+            return;
         }
         assert_eq!(entry_kind(&junction).unwrap(), EntryKind::Link);
         assert!(find_link_within(root).unwrap().is_some());

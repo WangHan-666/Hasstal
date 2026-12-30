@@ -37,30 +37,90 @@ pub(crate) fn create_symlink(
     }
 }
 
-/// Create a junction (`mklink /J`) for tests on Windows, with the command's output in
-/// the error so a failure on a runner explains itself.
+/// Create a junction for tests on Windows. `mklink /J` (a cmd builtin) is tried first,
+/// then PowerShell's `New-Item -ItemType Junction`; a failed spawn is retried once with a
+/// minimal environment (oversized CI environment blocks can exceed the CreateProcess
+/// limit). Every failure lands in the returned error so a skipped test explains itself.
 #[cfg(all(test, windows))]
 pub(crate) fn create_junction(
     target: &std::path::Path,
     link: &std::path::Path,
 ) -> std::io::Result<()> {
-    let output = std::process::Command::new("cmd")
-        .args(["/C", "mklink", "/J"])
-        .arg(link)
-        .arg(target)
-        .output()?;
-    if output.status.success() {
-        Ok(())
-    } else {
-        Err(std::io::Error::other(format!(
-            "mklink /J {} -> {} failed ({}): {} {}",
-            link.display(),
-            target.display(),
-            output.status,
+    fn describe(output: &std::process::Output) -> String {
+        let text = [
             String::from_utf8_lossy(&output.stderr).trim(),
             String::from_utf8_lossy(&output.stdout).trim(),
-        )))
+        ]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" | ");
+        if text.is_empty() {
+            output.status.to_string()
+        } else {
+            format!("{}: {text}", output.status)
+        }
     }
+
+    fn try_run(tag: &str, build: impl Fn() -> std::process::Command) -> Result<(), String> {
+        match build().output() {
+            Ok(output) if output.status.success() => Ok(()),
+            Ok(output) => Err(format!("{tag}: {}", describe(&output))),
+            Err(spawn_error) => {
+                // `Command` is not `Clone` on Windows, so the command is rebuilt.
+                let mut minimal = build();
+                minimal.env_clear();
+                if let Ok(root) = std::env::var("SystemRoot") {
+                    minimal.env("SystemRoot", root);
+                }
+                if let Ok(path) = std::env::var("PATH") {
+                    minimal.env("PATH", path);
+                }
+                match minimal.output() {
+                    Ok(output) if output.status.success() => Ok(()),
+                    Ok(output) => Err(format!(
+                        "{tag}: {spawn_error}; retry with a minimal environment: {}",
+                        describe(&output)
+                    )),
+                    Err(retry_error) => Err(format!(
+                        "{tag}: {spawn_error}; minimal retry: {retry_error}"
+                    )),
+                }
+            }
+        }
+    }
+
+    let mut errors: Vec<String> = Vec::new();
+
+    match try_run("mklink", || {
+        let mut command = std::process::Command::new("cmd");
+        command.args(["/C", "mklink", "/J"]).arg(link).arg(target);
+        command
+    }) {
+        Ok(()) => return Ok(()),
+        Err(error) => errors.push(error),
+    }
+
+    let script = format!(
+        "New-Item -ItemType Junction -Path '{}' -Value '{}' | Out-Null",
+        link.display(),
+        target.display()
+    );
+    match try_run("powershell", || {
+        let mut command = std::process::Command::new("powershell");
+        command.args(["-NoProfile", "-NonInteractive", "-Command", &script]);
+        command
+    }) {
+        Ok(()) => return Ok(()),
+        Err(error) => errors.push(error),
+    }
+
+    Err(std::io::Error::other(format!(
+        "cannot create a junction {} -> {}: {}",
+        link.display(),
+        target.display(),
+        errors.join("; ")
+    )))
 }
 
 /// Error predicates that are used across layers.
