@@ -1,0 +1,11 @@
+pub mod bulk_uninstall;
+pub mod cleanup_engine;
+pub mod components;
+pub mod detection;
+pub mod known_locations;
+pub mod matching;
+pub mod quarantine;
+pub mod registry_cleaner;
+pub mod safety;
+pub mod scanner;
+pub mod uninstall;

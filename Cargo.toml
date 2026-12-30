@@ -1,0 +1,87 @@
+[package]
+name = "deep-uninstaller"
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.95"
+description = "A professional, safety-first deep uninstaller for Windows: uninstalls applications and removes verified leftovers using multiple identification signals."
+readme = "README.md"
+license = "MIT"
+repository = "https://github.com/your-github-user/deep-uninstaller"
+documentation = "https://github.com/your-github-user/deep-uninstaller#readme"
+keywords = ["windows", "uninstaller", "cleanup", "registry", "leftovers"]
+categories = ["command-line-utilities", "gui"]
+build = "build.rs"
+default-run = "deep-uninstaller"
+publish = false
+
+[lib]
+name = "deep_uninstaller"
+path = "src/lib.rs"
+
+[[bin]]
+name = "deep-uninstaller"
+path = "src/main.rs"
+
+[dependencies]
+tokio = { version = "1.55", features = ["rt-multi-thread", "sync", "time", "macros"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+anyhow = "1.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "registry"] }
+tracing-appender = "0.2"
+chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+uuid = { version = "1.30", features = ["v4", "serde"] }
+rusqlite = { version = "0.44", features = ["bundled", "backup"] }
+
+# Immediate-mode desktop UI. It compiles on every target so that the interface can be
+# type-checked, linted and unit-tested where the application is developed; the
+# application itself runs only on Windows.
+eframe = { version = "0.38", default-features = false, features = [
+    "accesskit",
+    "default_fonts",
+    "clipboard",
+    "links",
+    "wgpu",
+    "glow",
+] }
+egui = "0.38"
+egui_extras = "0.38"
+
+# Windows integration is only meaningful on Windows (the in-memory providers make
+# the rest of the crate compile and testable everywhere).
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Ole",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Registry",
+    "Win32_System_Services",
+    "Win32_System_TaskScheduler",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+cc = "1.2"
+
+[dev-dependencies]
+tempfile = "3.27"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
+panic = "unwind"
+
+[profile.dev]
+# Keep local test builds lean; the release profile is the shipped artifact.
+debug = "line-tables-only"

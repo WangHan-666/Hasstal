@@ -1,0 +1,77 @@
+name: CI
+
+# Every push and pull request: format, lint, type-check, tests and a release build on
+# Windows. Nothing here publishes anything; see release.yml for tagged versions.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 1
+
+jobs:
+  ci:
+    name: Build, lint and test (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      # rust-toolchain.toml pins the stable toolchain with rustfmt, clippy and the
+      # x86_64-pc-windows-msvc target; rustup installs what is missing.
+      - name: Show the toolchain
+        run: rustup show
+        shell: pwsh
+
+      - name: Cache the cargo registry, git dependencies and build output
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Format
+        run: cargo fmt --all -- --check
+        shell: pwsh
+
+      - name: Clippy (all targets, all features, warnings are errors)
+        run: cargo clippy --all-targets --all-features -- -D warnings
+        shell: pwsh
+
+      - name: Check
+        run: cargo check --all-targets
+        shell: pwsh
+
+      - name: Test
+        run: cargo test --all-targets
+        shell: pwsh
+
+      - name: Build the release executable
+        run: cargo build --release --target x86_64-pc-windows-msvc
+        shell: pwsh
+
+      - name: Upload the build artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: deep-uninstaller-windows-x64
+          path: target/x86_64-pc-windows-msvc/release/deep-uninstaller.exe
+          if-no-files-found: error
+          retention-days: 14

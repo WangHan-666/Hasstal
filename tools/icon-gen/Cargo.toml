@@ -1,0 +1,12 @@
+[package]
+name = "icon-gen"
+version = "0.1.0"
+edition = "2021"
+description = "Development tool: procedurally generates the Deep Uninstaller application icons."
+publish = false
+license = "MIT"
+
+[dependencies]
+
+# Standalone tool, never part of the application workspace.
+[workspace]
