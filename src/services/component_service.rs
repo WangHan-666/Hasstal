@@ -135,15 +135,17 @@ mod tests {
                 account: None,
             },
         ]));
-        let platform = Arc::new(
-            Platform::in_memory_with(
-                dir.path().join("data"),
-                registry,
-                services,
-                Arc::new(crate::windows::mock::MemoryTaskController::empty()),
-            )
-            .unwrap(),
-        );
+        let mut platform = Platform::in_memory_with(
+            dir.path().join("data"),
+            registry,
+            services,
+            Arc::new(crate::windows::mock::MemoryTaskController::empty()),
+        )
+        .unwrap();
+        // The known locations point at the temporary tree, so no real Start Menu
+        // startup folder of the test machine can leak into the catalog.
+        platform.known = crate::windows::filesystem::KnownPaths::layout_under(dir.path());
+        let platform = Arc::new(platform);
         let service = ComponentService::new(platform);
         let mut zoom = InstalledApp::new(
             "Zoom",

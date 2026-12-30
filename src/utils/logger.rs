@@ -232,7 +232,8 @@ mod tests {
         fs::write(&recent, "recent").unwrap();
         let unrelated = dir.path().join("settings.json");
         fs::write(&unrelated, "{}").unwrap();
-        let file = fs::File::open(&old).unwrap();
+        // Windows requires write access on the handle for SetFileTime.
+        let file = fs::OpenOptions::new().write(true).open(&old).unwrap();
         file.set_times(
             fs::FileTimes::new().set_modified(SystemTime::UNIX_EPOCH + Duration::from_secs(86_400)),
         )

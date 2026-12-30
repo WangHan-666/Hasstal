@@ -1045,7 +1045,11 @@ mod tests {
         assert_eq!(plan.raw_tail.as_deref(), Some("/S"));
         assert_eq!(plan.program, exe.to_string_lossy());
         assert!(!plan.needs_elevation && !plan.hide_window);
-        assert_eq!(plan.description(), format!("{} /S", exe.to_string_lossy()));
+        // The description is redacted for logs: the profile name never survives.
+        assert_eq!(
+            plan.description(),
+            crate::utils::validator::redact(&format!("{} /S", exe.to_string_lossy()))
+        );
         let spec = launch_spec(&plan);
         assert_eq!(spec.raw_tail.as_deref(), Some("/S"));
         assert_eq!(spec.working_dir.as_deref(), Some(dir.path()));

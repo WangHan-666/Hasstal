@@ -587,11 +587,13 @@ mod tests {
             start_type: ServiceStartType::Manual,
             account: None,
         }]);
+        // An isolated tree: no Start Menu folder of the test machine leaks into the catalog.
+        let dir = tempfile::tempdir().unwrap();
         let catalog = collect(
             &services,
             &MemoryTaskController::empty(),
             &registry,
-            &KnownPaths::windows_layout(),
+            &KnownPaths::layout_under(dir.path()),
         );
         assert_eq!(catalog.len(), 2);
         assert!(catalog.startups[0].registry.is_some());

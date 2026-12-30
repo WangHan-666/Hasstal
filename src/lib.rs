@@ -17,6 +17,10 @@ pub mod ui;
 pub mod utils;
 pub mod windows;
 
+/// Fixtures shared by the unit tests (not compiled outside test builds).
+#[cfg(test)]
+mod test_support;
+
 /// Application name used in titles, logs and history.
 pub const APP_NAME: &str = "Deep Uninstaller";
 /// Crate version (from `Cargo.toml`).

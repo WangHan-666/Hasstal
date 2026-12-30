@@ -670,8 +670,10 @@ mod tests {
         SafetyPolicy::for_locations(KnownPaths::windows_layout(), false)
     }
 
-    fn item(kind: ComponentKind, path: &str, confidence: Confidence) -> ScanItem {
-        let mut item = ScanItem::new(kind, winpath::file_name(path), path);
+    fn item(kind: ComponentKind, path: impl Into<String>, confidence: Confidence) -> ScanItem {
+        let path = path.into();
+        let name = winpath::file_name(&path).to_string();
+        let mut item = ScanItem::new(kind, name, path);
         item.confidence = confidence;
         item.evidence = vec![Evidence {
             signal: Signal::NameExact,
@@ -846,21 +848,23 @@ mod tests {
 
     #[test]
     fn links_are_never_moved() {
-        let dir = tempfile::tempdir().unwrap();
-        let policy = policy();
-        let target = dir.path().join("ProgramData/Real");
+        // The layout keeps the display path and the path on disk in agreement on every
+        // platform (see `crate::test_support`).
+        let layout = crate::test_support::Layout::new();
+        let policy = SafetyPolicy::for_locations(layout.known.clone(), false);
+        let target = layout.path("ProgramData/Real");
         std::fs::create_dir_all(&target).unwrap();
         std::fs::write(target.join("keep.txt"), "x").unwrap();
-        std::fs::create_dir_all(dir.path().join("Program Files")).unwrap();
-        let link = dir.path().join("Program Files/ZoomLink");
+        std::fs::create_dir_all(layout.path("Program Files")).unwrap();
+        let link = layout.path("Program Files/ZoomLink");
         if crate::utils::create_symlink(&target, &link).is_err() {
-            eprintln!("symlinks are not permitted on this machine; link checks skipped");
+            eprintln!("links are not permitted on this machine; link checks skipped");
             return;
         }
         let check = policy.inspect_filesystem(
             &item(
                 ComponentKind::Directory,
-                r"C:\Program Files\ZoomLink",
+                layout.display(&link),
                 Confidence::High,
             ),
             &link,
@@ -870,16 +874,16 @@ mod tests {
             "{:?}",
             check.reasons
         );
-        let with_link = dir.path().join("Program Files/ZoomDir");
+        let with_link = layout.path("Program Files/ZoomDir");
         std::fs::create_dir_all(&with_link).unwrap();
         if crate::utils::create_symlink(&target, &with_link.join("link")).is_err() {
-            eprintln!("symlinks are not permitted on this machine; tree link checks skipped");
+            eprintln!("links are not permitted on this machine; tree link checks skipped");
             return;
         }
         let check = policy.inspect_filesystem(
             &item(
                 ComponentKind::Directory,
-                r"C:\Program Files\ZoomDir",
+                layout.display(&with_link),
                 Confidence::High,
             ),
             &with_link,
@@ -888,11 +892,11 @@ mod tests {
             check.allowed && check.contains_links,
             "trees with links are flagged for same-volume moves only: {check:?}"
         );
-        let missing = dir.path().join("Program Files/Gone");
+        let missing = layout.path("Program Files/Gone");
         let check = policy.inspect_filesystem(
             &item(
                 ComponentKind::Directory,
-                r"C:\Program Files\Gone",
+                layout.display(&missing),
                 Confidence::High,
             ),
             &missing,

@@ -351,30 +351,31 @@ mod tests {
     use crate::windows::services::{ServiceInfo, ServiceStartType, ServiceState};
 
     fn setup() -> (
-        tempfile::TempDir,
+        crate::test_support::Layout,
         Arc<Platform>,
         Arc<crate::windows::mock::MemoryRegistry>,
     ) {
-        let dir = tempfile::tempdir().unwrap();
+        let layout = crate::test_support::Layout::new();
         let registry = Arc::new(crate::windows::mock::MemoryRegistry::new());
-        let platform = Arc::new(
-            Platform::in_memory_with(
-                dir.path().join("data"),
-                registry.clone(),
-                Arc::new(crate::windows::mock::MemoryServiceController::empty()),
-                Arc::new(crate::windows::mock::MemoryTaskController::empty()),
-            )
-            .unwrap(),
-        );
-        (dir, platform, registry)
+        let mut platform = Platform::in_memory_with(
+            layout.dir.path().join("data"),
+            registry.clone(),
+            Arc::new(crate::windows::mock::MemoryServiceController::empty()),
+            Arc::new(crate::windows::mock::MemoryTaskController::empty()),
+        )
+        .unwrap();
+        platform.known = layout.known.clone();
+        (layout, Arc::new(platform), registry)
     }
 
-    fn dir_item(native: &std::path::Path, display: &str, confidence: Confidence) -> ScanItem {
-        let mut item = ScanItem::new(
-            ComponentKind::Directory,
-            winpath::file_name(display),
-            display,
-        );
+    fn dir_item(
+        native: &std::path::Path,
+        display: impl Into<String>,
+        confidence: Confidence,
+    ) -> ScanItem {
+        let display = display.into();
+        let name = winpath::file_name(&display).to_string();
+        let mut item = ScanItem::new(ComponentKind::Directory, name, display);
         item.native_path = Some(native.to_path_buf());
         item.confidence = confidence;
         item.evidence = vec![Evidence {
@@ -387,14 +388,10 @@ mod tests {
 
     #[test]
     fn plan_execute_persist() {
-        let (dir, platform, registry) = setup();
-        let zoom = dir.path().join("Roaming/Zoom");
+        let (layout, platform, registry) = setup();
+        let zoom = layout.path("Users/user/AppData/Roaming/Zoom");
         std::fs::create_dir_all(&zoom).unwrap();
-        let item = dir_item(
-            &zoom,
-            r"C:\Users\user\AppData\Roaming\Zoom",
-            Confidence::High,
-        );
+        let item = dir_item(&zoom, layout.display(&zoom), Confidence::High);
         registry.seed(
             RegRoot::Hkcu,
             RegView::System64,
@@ -430,13 +427,12 @@ mod tests {
             .unwrap();
         assert_eq!(sessions.len(), 1);
         assert_eq!(sessions[0].succeeded, 1);
-        assert!(
-            service
-                .dry_run(&[dir_item(&zoom, "x", Confidence::High)], false)
-                .items[0]
-                .missing
-                || true
+        // The folder is gone: a dry run over the recorded location reports it as missing.
+        let dry = service.dry_run(
+            &[dir_item(&zoom, layout.display(&zoom), Confidence::High)],
+            false,
         );
+        assert!(dry.items[0].missing, "{:?}", dry.items[0]);
         let stats = platform.database.with(history::stats).unwrap();
         assert_eq!(stats.cleanup_count, 1);
         assert_eq!(stats.bytes_processed, 6);
@@ -444,7 +440,7 @@ mod tests {
 
     #[test]
     fn orphan_entry_removal_backs_up() {
-        let (_dir, platform, registry) = setup();
+        let (_layout, platform, registry) = setup();
         registry.seed(
             RegRoot::Hklm,
             RegView::System64,
@@ -501,14 +497,16 @@ mod tests {
 
     #[test]
     fn toggles_services_and_tasks() {
-        let (dir, platform, _registry) = setup();
+        let (layout, platform, _registry) = setup();
         let services = Arc::new(crate::windows::mock::MemoryServiceController::with(vec![
             ServiceInfo {
                 name: "zoomsvc".into(),
                 display_name: "Zoom Service".into(),
                 raw_binary_path: None,
                 binary_path: Some(
-                    dir.path()
+                    layout
+                        .dir
+                        .path()
                         .join("Apps/zoom.exe")
                         .to_string_lossy()
                         .to_string(),
@@ -519,15 +517,15 @@ mod tests {
                 account: None,
             },
         ]));
-        let platform = Arc::new(
-            Platform::in_memory_with(
-                dir.path().join("data2"),
-                platform.registry.clone(),
-                services,
-                platform.tasks.clone(),
-            )
-            .unwrap(),
-        );
+        let mut platform = Platform::in_memory_with(
+            layout.dir.path().join("data2"),
+            platform.registry.clone(),
+            services,
+            platform.tasks.clone(),
+        )
+        .unwrap();
+        platform.known = layout.known.clone();
+        let platform = Arc::new(platform);
         let catalog = components::collect(
             platform.services.as_ref(),
             platform.tasks.as_ref(),
@@ -540,7 +538,7 @@ mod tests {
             RegRoot::Hkcu,
             RegView::System64,
         );
-        zoom.install_location = Some(dir.path().join("Apps"));
+        zoom.install_location = Some(layout.dir.path().join("Apps"));
         let entries = components::associate(&catalog, &[zoom], &platform.known);
         assert!(entries[0].is_modifiable(), "{:?}", entries[0]);
         let service_entry = entries

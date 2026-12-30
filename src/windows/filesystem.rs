@@ -525,13 +525,9 @@ mod tests {
         fs::create_dir_all(&target).unwrap();
         fs::write(target.join("keep.txt"), "keep").unwrap();
         let junction = root.join("junction");
-        let status = std::process::Command::new("cmd")
-            .args(["/C", "mklink", "/J"])
-            .arg(&junction)
-            .arg(&target)
-            .status()
-            .unwrap();
-        assert!(status.success());
+        if let Err(error) = crate::utils::create_junction(&target, &junction) {
+            panic!("{error}");
+        }
         assert_eq!(entry_kind(&junction).unwrap(), EntryKind::Link);
         assert!(find_link_within(root).unwrap().is_some());
         delete_tree_no_follow(&junction).unwrap();

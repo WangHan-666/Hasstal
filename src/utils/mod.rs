@@ -10,6 +10,9 @@ pub use error::{Error, Result};
 
 /// Create a symbolic link (directory or file) for the tests that verify link handling.
 /// On Windows this needs the symlink privilege (Developer Mode or an elevated prompt).
+/// Create a directory link for tests: a symbolic link where the privilege is available,
+/// otherwise (Windows) a junction, which needs no privilege and behaves like a reparse
+/// point for every check in this crate.
 #[cfg(test)]
 pub(crate) fn create_symlink(
     original: &std::path::Path,
@@ -22,11 +25,41 @@ pub(crate) fn create_symlink(
     #[cfg(windows)]
     {
         use std::os::windows::fs::{symlink_dir, symlink_file};
-        if original.is_dir() {
+        let result = if original.is_dir() {
             symlink_dir(original, link)
         } else {
             symlink_file(original, link)
+        };
+        if result.is_err() && original.is_dir() {
+            return create_junction(original, link);
         }
+        result
+    }
+}
+
+/// Create a junction (`mklink /J`) for tests on Windows, with the command's output in
+/// the error so a failure on a runner explains itself.
+#[cfg(all(test, windows))]
+pub(crate) fn create_junction(
+    target: &std::path::Path,
+    link: &std::path::Path,
+) -> std::io::Result<()> {
+    let output = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(link)
+        .arg(target)
+        .output()?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(std::io::Error::other(format!(
+            "mklink /J {} -> {} failed ({}): {} {}",
+            link.display(),
+            target.display(),
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim(),
+            String::from_utf8_lossy(&output.stdout).trim(),
+        )))
     }
 }
 

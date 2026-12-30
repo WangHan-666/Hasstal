@@ -656,25 +656,23 @@ mod tests {
     use crate::windows::scheduled_tasks::TaskInfo;
     use crate::windows::services::{ServiceInfo, ServiceStartType, ServiceState};
 
-    /// Policy on the canonical Windows layout (display paths are `C:\...`); real files
-    /// live in a temporary directory (native paths).
+    /// A layout whose display paths and known locations agree on every platform (see
+    /// `crate::test_support`): real files live in the temporary tree.
     fn setup() -> (
-        tempfile::TempDir,
+        crate::test_support::Layout,
         MemoryRegistry,
         MemoryServiceController,
         MemoryTaskController,
         Quarantine,
-        KnownPaths,
     ) {
-        let dir = tempfile::tempdir().unwrap();
-        let quarantine = Quarantine::new(dir.path().join("Quarantine"));
+        let layout = crate::test_support::Layout::new();
+        let quarantine = Quarantine::new(layout.dir.path().join("Quarantine"));
         (
-            dir,
+            layout,
             MemoryRegistry::new(),
             MemoryServiceController::empty(),
             MemoryTaskController::empty(),
             quarantine,
-            KnownPaths::windows_layout(),
         )
     }
 
@@ -682,12 +680,10 @@ mod tests {
         SafetyPolicy::new(known, elevated, &CleanupSettings::default())
     }
 
-    fn dir_item(native: &Path, display: &str, confidence: Confidence) -> ScanItem {
-        let mut item = ScanItem::new(
-            ComponentKind::Directory,
-            winpath::file_name(display),
-            display,
-        );
+    fn dir_item(native: &Path, display: impl Into<String>, confidence: Confidence) -> ScanItem {
+        let display = display.into();
+        let name = winpath::file_name(&display).to_string();
+        let mut item = ScanItem::new(ComponentKind::Directory, name, display);
         item.native_path = Some(native.to_path_buf());
         item.confidence = confidence;
         item.evidence = vec![Evidence {
@@ -700,20 +696,16 @@ mod tests {
 
     #[test]
     fn dry_run_plans_without_changes() {
-        let (dir, registry, services, tasks, quarantine, known) = setup();
-        let zoom = dir.path().join("Roaming/Zoom");
+        let (layout, registry, services, tasks, quarantine) = setup();
+        let zoom = layout.path("Users/user/AppData/Roaming/Zoom");
         std::fs::create_dir_all(&zoom).unwrap();
-        let item = dir_item(
-            &zoom,
-            r"C:\Users\user\AppData\Roaming\Zoom",
-            Confidence::High,
-        );
+        let item = dir_item(&zoom, layout.display(&zoom), Confidence::High);
         let engine = CleanupEngine::new(
             &registry,
             &services,
             &tasks,
             &quarantine,
-            policy(&known, false),
+            policy(&layout.known, false),
             false,
         );
         let prepared = engine.plan(&[item], CleanupMode::DryRun, false);
@@ -753,15 +745,11 @@ mod tests {
 
     #[test]
     fn quarantine_mode_moves_backs_up_and_reports() {
-        let (dir, registry, services, tasks, quarantine, known) = setup();
-        let zoom = dir.path().join("Roaming/Zoom");
+        let (layout, registry, services, tasks, quarantine) = setup();
+        let zoom = layout.path("Users/user/AppData/Roaming/Zoom");
         std::fs::create_dir_all(zoom.join("data")).unwrap();
         std::fs::write(zoom.join("data/settings.ini"), "x".repeat(10)).unwrap();
-        let mut item = dir_item(
-            &zoom,
-            r"C:\Users\user\AppData\Roaming\Zoom",
-            Confidence::High,
-        );
+        let mut item = dir_item(&zoom, layout.display(&zoom), Confidence::High);
         item.size = Some(10);
         registry.seed(
             RegRoot::Hkcu,
@@ -781,7 +769,7 @@ mod tests {
             &services,
             &tasks,
             &quarantine,
-            policy(&known, true),
+            policy(&layout.known, true),
             true,
         );
         let prepared = engine.plan(&[item, reg], CleanupMode::Quarantine, false);
@@ -825,10 +813,7 @@ mod tests {
             std::fs::read_to_string(stored.join("data/settings.ini")).unwrap(),
             "x".repeat(10)
         );
-        assert_eq!(
-            entry.original_location,
-            r"C:\Users\user\AppData\Roaming\Zoom"
-        );
+        assert_eq!(entry.original_location, layout.display(&zoom));
         assert!(
             !registry.contains(RegRoot::Hkcu, RegView::System64, r"SOFTWARE\Zoom"),
             "the key was deleted after backup"
@@ -849,28 +834,28 @@ mod tests {
 
     #[test]
     fn safety_blocks_apply_at_planning_and_execution() {
-        let (dir, registry, services, tasks, quarantine, known) = setup();
-        let windows = dir.path().join("WindowsTemp/Leftover");
+        let (layout, registry, services, tasks, quarantine) = setup();
+        let windows = layout.path("Windows/Temp/Leftover");
         std::fs::create_dir_all(&windows).unwrap();
-        let protected = dir_item(&windows, r"C:\Windows\Temp\Leftover", Confidence::High);
-        let medium_path = dir.path().join("Roaming/Zoomish");
+        let protected = dir_item(&windows, layout.display(&windows), Confidence::High);
+        let medium_path = layout.path("Users/user/AppData/Roaming/Zoomish");
         std::fs::create_dir_all(&medium_path).unwrap();
         let medium = dir_item(
             &medium_path,
-            r"C:\Users\user\AppData\Roaming\Zoomish",
+            layout.display(&medium_path),
             Confidence::Medium,
         );
-        let ambiguous_path = dir.path().join("Roaming/Ambi");
+        let ambiguous_path = layout.path("Users/user/AppData/Roaming/Ambi");
         std::fs::create_dir_all(&ambiguous_path).unwrap();
         let mut ambiguous = dir_item(
             &ambiguous_path,
-            r"C:\Users\user\AppData\Roaming\Ambi",
+            layout.display(&ambiguous_path),
             Confidence::High,
         );
         ambiguous.ambiguous = true;
-        let outside = dir.path().join("Elsewhere/App");
+        let outside = layout.path("Elsewhere/App");
         std::fs::create_dir_all(&outside).unwrap();
-        let outside_item = dir_item(&outside, r"D:\Apps\App", Confidence::Medium);
+        let outside_item = dir_item(&outside, layout.display(&outside), Confidence::Medium);
         registry.seed(
             RegRoot::Hklm,
             RegView::System64,
@@ -900,7 +885,7 @@ mod tests {
             &services,
             &tasks,
             &quarantine,
-            policy(&known, false),
+            policy(&layout.known, false),
             false,
         );
         let items = &[
@@ -979,11 +964,7 @@ mod tests {
             6
         );
         assert_eq!(SafetyCheck::blocked("x").summary(), "x");
-        let mut user_data = dir_item(
-            &medium_path,
-            r"C:\Users\user\AppData\Roaming\Zoomish",
-            Confidence::High,
-        );
+        let mut user_data = dir_item(&medium_path, layout.display(&medium_path), Confidence::High);
         user_data.may_contain_user_data = true;
         assert!(
             engine
@@ -1022,13 +1003,9 @@ mod tests {
 
     #[test]
     fn missing_items_are_skipped_and_cancellation_is_honoured() {
-        let (dir, registry, services, tasks, quarantine, known) = setup();
-        let gone = dir.path().join("Roaming/Gone");
-        let missing = dir_item(
-            &gone,
-            r"C:\Users\user\AppData\Roaming\Gone",
-            Confidence::High,
-        );
+        let (layout, registry, services, tasks, quarantine) = setup();
+        let gone = layout.path("Users/user/AppData/Roaming/Gone");
+        let missing = dir_item(&gone, layout.display(&gone), Confidence::High);
         let mut reg = ScanItem::new(
             ComponentKind::RegistryValue,
             "Zoom",
@@ -1046,7 +1023,7 @@ mod tests {
             &services,
             &tasks,
             &quarantine,
-            policy(&known, false),
+            policy(&layout.known, false),
             false,
         );
         let prepared = engine.plan(
@@ -1129,8 +1106,8 @@ mod tests {
 
     #[test]
     fn services_tasks_and_startup_entries() {
-        let (dir, registry, _services, _tasks, quarantine, known) = setup();
-        let app_dir = dir.path().join("Roaming/Zoom");
+        let (layout, registry, _services, _tasks, quarantine) = setup();
+        let app_dir = layout.path("Users/user/AppData/Roaming/Zoom");
         let services = MemoryServiceController::with(vec![ServiceInfo {
             name: "zoomsvc".into(),
             display_name: "Zoom Service".into(),
@@ -1183,7 +1160,7 @@ mod tests {
             &services,
             &tasks,
             &quarantine,
-            policy(&known, true),
+            policy(&layout.known, true),
             true,
         );
         let prepared = engine.plan(&[service, task, startup], CleanupMode::Quarantine, false);
@@ -1228,26 +1205,22 @@ mod tests {
             registry.get(RegRoot::Hkcu, RegView::System64, run_key, "Zoom"),
             Some(V::String(r#""C:\Apps\Zoom\zoom.exe""#.into()))
         );
-        assert!(dir.path().join("Quarantine/sessions").is_dir());
+        assert!(layout.dir.path().join("Quarantine/sessions").is_dir());
     }
 
     #[test]
     fn permanent_delete_and_volumes() {
-        let (dir, registry, services, tasks, quarantine, known) = setup();
-        let zoom = dir.path().join("Roaming/Zoom");
+        let (layout, registry, services, tasks, quarantine) = setup();
+        let zoom = layout.path("Users/user/AppData/Roaming/Zoom");
         std::fs::create_dir_all(&zoom).unwrap();
-        let mut item = dir_item(
-            &zoom,
-            r"C:\Users\user\AppData\Roaming\Zoom",
-            Confidence::High,
-        );
+        let mut item = dir_item(&zoom, layout.display(&zoom), Confidence::High);
         item.size = Some(0);
         let engine = CleanupEngine::new(
             &registry,
             &services,
             &tasks,
             &quarantine,
-            policy(&known, false),
+            policy(&layout.known, false),
             false,
         );
         let prepared = engine.plan(&[item], CleanupMode::PermanentDelete, false);
@@ -1273,10 +1246,9 @@ mod tests {
             mode_label(CleanupMode::PermanentDelete),
             "permanent delete (registry backups only)"
         );
-        assert_eq!(
+        assert!(
             same_volume(Path::new("/a"), Path::new("/b")),
-            cfg!(unix),
-            "unix paths share the root volume"
+            "root-relative paths resolve against the current volume"
         );
         assert_eq!(
             same_volume(Path::new(r"C:\a"), Path::new(r"C:\b")),
