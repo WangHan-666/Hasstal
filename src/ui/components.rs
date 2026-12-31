@@ -386,8 +386,7 @@ pub fn search_field(ui: &mut egui::Ui, text: &mut String, palette: &Palette) -> 
                     .frame(egui::Frame::NONE)
                     .hint_text(tr("Search")),
             );
-            if !text.is_empty() && icon_button(ui, Icon::Trash, "Clear", palette.text_dim).clicked()
-            {
+            if !text.is_empty() && ui.small_button("✖").on_hover_text(tr("Clear")).clicked() {
                 text.clear();
             }
             response
@@ -573,7 +572,11 @@ pub fn status_badge(
 pub fn primary_button(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Response {
     // Black or white text, whichever reads better on the fill.
     let luma = (299 * color.r() as u32 + 587 * color.g() as u32 + 114 * color.b() as u32) / 1000;
-    let ink = if luma > 140 { Color32::BLACK } else { Color32::WHITE };
+    let ink = if luma > 140 {
+        Color32::BLACK
+    } else {
+        Color32::WHITE
+    };
     ui.add(egui::Button::new(egui::RichText::new(tr(text)).strong().color(ink)).fill(color))
 }
 

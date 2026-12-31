@@ -52,7 +52,11 @@ pub fn show(app: &mut DeepApp, ui: &mut egui::Ui) {
                 }
             });
             ui.add_space(6.0);
-            progress_strip(ui, (current + 1) as f32 / steps.len() as f32, palette.accent);
+            progress_strip(
+                ui,
+                (current + 1) as f32 / steps.len() as f32,
+                palette.accent,
+            );
             ui.label(format!(
                 "{} {}/{}: {}",
                 tr("Step"),

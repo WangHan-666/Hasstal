@@ -155,8 +155,9 @@ pub struct Toast {
 }
 
 /// Tabs shown directly in the toolbar; the other pages live under "More".
-const TABS: &[Page] = &[Page::Installed, Page::Quarantine, Page::Settings];
+const TABS: &[Page] = &[Page::Installed, Page::Settings];
 const MORE: &[Page] = &[
+    Page::Quarantine,
     Page::Leftovers,
     Page::History,
     Page::Dashboard,
@@ -1802,14 +1803,6 @@ impl DeepApp {
                             )
                             .selectable(false),
                         );
-                        ui.add(
-                            egui::Label::new(
-                                egui::RichText::new(format!("v{}", crate::VERSION))
-                                    .size(theme::FONT_SMALL)
-                                    .color(palette.text_dim),
-                            )
-                            .selectable(false),
-                        );
                     });
                 });
             });
@@ -1980,21 +1973,6 @@ impl DeepApp {
         let mut open = false;
         let mut refresh = false;
         ui.horizontal_wrapped(|ui| {
-            let (mark, _) = ui.allocate_exact_size(egui::Vec2::splat(28.0), egui::Sense::hover());
-            ui.painter().rect_filled(mark, 8.0, palette.accent);
-            ui.painter().text(
-                mark.center(),
-                egui::Align2::CENTER_CENTER,
-                "H",
-                egui::FontId::proportional(18.0),
-                Color32::WHITE,
-            );
-            ui.label(
-                egui::RichText::new(crate::APP_NAME)
-                    .size(theme::FONT_HEADING)
-                    .strong(),
-            );
-            ui.add_space(12.0);
             let label = if checked > 1 {
                 format!("{} ({checked})", tr("Uninstall"))
             } else {
@@ -2027,6 +2005,14 @@ impl DeepApp {
                         navigate = Some(*page);
                         ui.close();
                     }
+                }
+                ui.separator();
+                if ui
+                    .checkbox(&mut self.show_hidden, tr("Show hidden entries"))
+                    .changed()
+                {
+                    self.refresh_apps();
+                    ui.close();
                 }
             });
             if self.busy() {

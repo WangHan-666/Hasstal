@@ -32,6 +32,10 @@ pub fn show(app: &mut DeepApp, ui: &mut egui::Ui) {
     let mut open_quarantine = false;
     let mut copy = false;
     let mut clear = false;
+    // Used inside the collapsed section and again by the buttons handled below it.
+    let data_dir = app.platform.data_dir.to_string_lossy().to_string();
+    let log_dir = app.platform.log_dir.to_string_lossy().to_string();
+    let quarantine_root = app.quarantine.root().to_string_lossy().to_string();
 
     ui.horizontal(|ui| {
         if primary_button(ui, "Save", palette.accent).clicked() {
@@ -218,9 +222,6 @@ pub fn show(app: &mut DeepApp, ui: &mut egui::Ui) {
         });
         ui.add_space(10.0);
 
-        let data_dir = app.platform.data_dir.to_string_lossy().to_string();
-        let log_dir = app.platform.log_dir.to_string_lossy().to_string();
-        let quarantine_root = app.quarantine.root().to_string_lossy().to_string();
         let database = app.platform.database.clone();
         let db_size = database.size_bytes();
         let schema = database.schema_version();

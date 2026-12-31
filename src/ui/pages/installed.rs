@@ -80,7 +80,6 @@ pub fn show(app: &mut DeepApp, ui: &mut egui::Ui) {
         });
     }
 
-    let hidden_before = app.show_hidden;
     let apps = std::mem::take(&mut app.installed);
     let mut visible: Vec<&InstalledApp> = search(&apps, &app.installed_query)
         .into_iter()
@@ -89,20 +88,16 @@ pub fn show(app: &mut DeepApp, ui: &mut egui::Ui) {
     sort_apps(&mut visible, app.installed_sort);
     let running_bulk = app.bulk_running();
 
-    ui.horizontal_wrapped(|ui| {
-        ui.label(
-            RichText::new(format!("{} {}", visible.len(), tr("applications")))
-                .color(palette.text_dim),
-        );
-        ui.checkbox(&mut app.show_hidden, tr("Show hidden entries"));
-        ui.label(
-            RichText::new(tr(
-                "Tip: double-click a program to uninstall it, right-click for more actions.",
-            ))
-            .size(theme::FONT_SMALL)
-            .color(palette.text_dim),
-        );
-    });
+    // Checked programs stay checked when a search hides them, so always show the count.
+    let checked = app.bulk_selection.len();
+    if checked > 0
+        && !running_bulk
+        && ui
+            .button(format!("{} ({checked})", tr("Clear selection")))
+            .clicked()
+    {
+        app.bulk_selection.clear();
+    }
 
     let mut selection: Option<String> = app.installed_selected.clone();
     let mut selection_changed = false;
@@ -141,14 +136,22 @@ pub fn show(app: &mut DeepApp, ui: &mut egui::Ui) {
             for (column, text) in HEADERS.iter().enumerate() {
                 header.col(|ui| {
                     let arrow = match sort {
-                        (c, true) if c == column => " ^",
-                        (c, false) if c == column => " v",
+                        (c, true) if c == column => " ⏶",
+                        (c, false) if c == column => " ⏷",
                         _ => "",
                     };
                     let title = RichText::new(format!("{}{arrow}", tr(text))).strong();
-                    if ui.add(egui::Button::new(title).frame(false)).clicked() {
-                        sort = (column, sort.0 != column || !sort.1);
-                    }
+                    // The size column is right-aligned, header included.
+                    let layout = if column == 2 {
+                        egui::Layout::right_to_left(egui::Align::Center)
+                    } else {
+                        *ui.layout()
+                    };
+                    ui.with_layout(layout, |ui| {
+                        if ui.add(egui::Button::new(title).frame(false)).clicked() {
+                            sort = (column, sort.0 != column || !sort.1);
+                        }
+                    });
                 });
             }
         })
@@ -170,27 +173,31 @@ pub fn show(app: &mut DeepApp, ui: &mut egui::Ui) {
                 });
                 row.col(|ui| {
                     app.draw_app_icon(ui, item, 20.0);
-                    ui.add(
-                        egui::Label::new(RichText::new(&item.name).color(palette.text))
-                            .selectable(false),
-                    );
                     if !item.warnings.is_empty() {
                         let texts: Vec<String> =
                             item.warnings.iter().map(|w| warning_text(*w)).collect();
                         super::super::components::icon(ui, Icon::Warning, 14.0, palette.warning)
                             .on_hover_text(texts.join("\n"));
                     }
+                    ui.add(
+                        egui::Label::new(RichText::new(&item.name).color(palette.text))
+                            .selectable(false)
+                            .truncate(),
+                    );
                 });
                 let dim = |ui: &mut egui::Ui, text: String| {
                     ui.add(
                         egui::Label::new(RichText::new(text).color(palette.text_dim))
-                            .selectable(false),
+                            .selectable(false)
+                            .truncate(),
                     );
                 };
                 row.col(|ui| dim(ui, item.version.clone().unwrap_or_default()));
                 row.col(|ui| {
                     let size = item.estimated_size.map(human_size);
-                    dim(ui, size.unwrap_or_default());
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        dim(ui, size.unwrap_or_default());
+                    });
                 });
                 row.col(|ui| dim(ui, item.install_date.clone().unwrap_or_default()));
                 row.col(|ui| dim(ui, item.publisher.clone().unwrap_or_default()));
@@ -238,9 +245,6 @@ pub fn show(app: &mut DeepApp, ui: &mut egui::Ui) {
     app.installed_sort = sort;
     if selection_changed {
         app.select_installed(selection);
-    }
-    if app.show_hidden != hidden_before {
-        app.refresh_apps();
     }
     if let Some(path) = open {
         app.open_folder(&path);
@@ -428,14 +432,14 @@ fn details(app: &mut DeepApp, ui: &mut egui::Ui, item: &InstalledApp) {
             // Forced open when the command needs the "unusual commands" box.
             .open((plan.trust == CommandTrust::NeedsReview).then_some(true))
             .show(ui, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                ui.checkbox(&mut app.deep.quiet, tr("Quiet uninstall"));
-                ui.checkbox(&mut app.deep.elevated, tr("Run elevated"));
-                ui.checkbox(
-                    &mut app.deep.allow_needs_review,
-                    tr("Allow unusual commands"),
-                );
-            });
+                ui.horizontal_wrapped(|ui| {
+                    ui.checkbox(&mut app.deep.quiet, tr("Quiet uninstall"));
+                    ui.checkbox(&mut app.deep.elevated, tr("Run elevated"));
+                    ui.checkbox(
+                        &mut app.deep.allow_needs_review,
+                        tr("Allow unusual commands"),
+                    );
+                });
             });
         egui::Grid::new("installed-plan")
             .num_columns(2)
