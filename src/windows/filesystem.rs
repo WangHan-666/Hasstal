@@ -38,12 +38,35 @@ pub struct KnownPaths {
 impl KnownPaths {
     /// Resolve locations from the process environment (Windows conventions).
     pub fn discover() -> Self {
-        let env = |name: &str| env_path(name);
+        Self::from_env(&env_path)
+    }
+
+    /// Resolve the locations through `read` (an environment lookup). Pure, so the
+    /// derivation is testable without touching the process environment.
+    pub fn from_env(read: &dyn Fn(&str) -> Option<PathBuf>) -> Self {
+        let env = |name: &str| read(name);
         let system_root = env("SystemRoot");
         let profile = env("USERPROFILE");
         let app_data = env("APPDATA");
         let local = env("LOCALAPPDATA");
         let program_data = env("ProgramData");
+        // The all-users Start Menu lives below ProgramData; the public desktop below the
+        // `Public` profile (`%PUBLIC%`, or `%SystemDrive%\Users\Public` when it is unset).
+        // Both are scanned for leftover shortcuts, so they must be known on a real
+        // machine and not only in the test layouts.
+        let common_start_menu_programs = program_data
+            .as_ref()
+            .map(|base| base.join(r"Microsoft\Windows\Start Menu\Programs"));
+        let public_desktop = env("PUBLIC")
+            .or_else(|| {
+                // Joined textually: `Path::join` would turn a bare `C:` into the
+                // drive-relative `C:Users\Public` on Windows.
+                env("SystemDrive").map(|drive| {
+                    let drive = drive.to_string_lossy().trim_end_matches('\\').to_string();
+                    PathBuf::from(format!(r"{drive}\Users\Public"))
+                })
+            })
+            .map(|base| base.join("Desktop"));
         KnownPaths {
             windows_temp: system_root.as_ref().map(|root| root.join("Temp")),
             windows_dir: system_root,
@@ -59,8 +82,8 @@ impl KnownPaths {
             desktop: profile.as_ref().map(|base| base.join("Desktop")),
             user_profile: profile,
             temp_dir: env("TEMP").or_else(|| env("TMP")),
-            common_start_menu_programs: None,
-            public_desktop: None,
+            common_start_menu_programs,
+            public_desktop,
         }
     }
 
@@ -350,6 +373,18 @@ pub fn count_entries(path: &Path) -> (u64, u64) {
 /// Move `source` to `target`. On the same volume this is a rename; across volumes the
 /// tree is copied (links inside are refused) and the original deleted afterwards.
 pub fn move_no_follow(source: &Path, target: &Path) -> io::Result<()> {
+    move_no_follow_with(source, target, || Ok(()))
+}
+
+/// Like [`move_no_follow`]. `on_copied` runs only in the cross-volume case, after the copy
+/// is complete and before the original is removed. A caller that records the move (the
+/// quarantine manifest) can do so there, so that an original that cannot be removed
+/// completely never leaves an unrecorded copy behind.
+pub fn move_no_follow_with(
+    source: &Path,
+    target: &Path,
+    on_copied: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -366,11 +401,17 @@ pub fn move_no_follow(source: &Path, target: &Path) -> io::Result<()> {
         )));
     }
     copy_tree_no_follow(source, target)?;
+    on_copied()?;
     delete_tree_no_follow(source)
 }
 
+/// Whether a failed rename was refused because source and target live on different
+/// volumes. The standard library maps this to [`io::ErrorKind::CrossesDevices`]; the raw
+/// codes are kept as a fallback because they differ per platform (`ERROR_NOT_SAME_DEVICE`
+/// is 17 on Windows, whereas 17 is `EEXIST` on Unix and `EXDEV` is 18).
 fn is_cross_device(error: &io::Error) -> bool {
-    error.raw_os_error() == Some(17) // ERROR_NOT_SAME_DEVICE and EXDEV share the value 17
+    let raw_code = if cfg!(windows) { 17 } else { 18 };
+    error.kind() == io::ErrorKind::CrossesDevices || error.raw_os_error() == Some(raw_code)
 }
 
 /// Copy a file tree without following links. Links inside the tree are refused, because
@@ -414,14 +455,35 @@ pub fn delete_tree_no_follow(path: &Path) -> io::Result<()> {
         return remove_link(path, &metadata);
     }
     if !metadata.is_dir() {
-        fs::remove_file(path)?;
-        return Ok(());
+        return remove_regular_file(path, &metadata);
     }
     for entry in fs::read_dir(path)? {
         let entry = entry?;
         delete_tree_no_follow(&entry.path())?;
     }
     fs::remove_dir(path)
+}
+
+/// Remove a regular file. Windows refuses to delete a file that carries the read-only
+/// attribute ("Access denied"), and many installers ship such files; without this step a
+/// permanent deletion (or a cross-volume move) stops half-way through a tree. The
+/// attribute is cleared on the file itself only, and the removal is retried once.
+fn remove_regular_file(path: &Path, metadata: &Metadata) -> io::Result<()> {
+    let error = match fs::remove_file(path) {
+        Ok(()) => return Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => error,
+        Err(error) => return Err(error),
+    };
+    if !metadata.permissions().readonly() {
+        return Err(error);
+    }
+    #[allow(clippy::permissions_set_readonly_false)]
+    {
+        let mut permissions = metadata.permissions();
+        permissions.set_readonly(false);
+        fs::set_permissions(path, permissions)?;
+    }
+    fs::remove_file(path)
 }
 
 fn remove_link(path: &Path, metadata: &Metadata) -> io::Result<()> {
@@ -491,6 +553,58 @@ mod tests {
             r"%USERPROFILE%\AppData\x"
         );
         assert_eq!(paths.display("/base/Windows"), "/base/Windows");
+    }
+
+    fn key(path: Option<&Path>) -> String {
+        path.map(|p| winpath::key(&p.to_string_lossy()))
+            .unwrap_or_default()
+    }
+
+    /// A real machine must know the all-users Start Menu and the public desktop: both are
+    /// scanned for leftover shortcuts and treated as elevation-requiring locations.
+    #[test]
+    fn discovered_layout_includes_all_users_locations() {
+        let vars = |name: &str| {
+            let value = match name {
+                "SystemRoot" => r"C:\Windows",
+                "SystemDrive" => "C:",
+                "USERPROFILE" => r"C:\Users\alice",
+                "APPDATA" => r"C:\Users\alice\AppData\Roaming",
+                "LOCALAPPDATA" => r"C:\Users\alice\AppData\Local",
+                "ProgramData" => r"C:\ProgramData",
+                "ProgramFiles" => r"C:\Program Files",
+                "ProgramFiles(x86)" => r"C:\Program Files (x86)",
+                "TEMP" => r"C:\Users\alice\AppData\Local\Temp",
+                _ => return None,
+            };
+            Some(PathBuf::from(value))
+        };
+        let known = KnownPaths::from_env(&vars);
+        assert_eq!(
+            key(known.common_start_menu_programs.as_deref()),
+            "c:/programdata/microsoft/windows/start menu/programs",
+            "derived from ProgramData"
+        );
+        assert_eq!(
+            key(known.public_desktop.as_deref()),
+            "c:/users/public/desktop",
+            "falls back to <SystemDrive>\\Users\\Public when %PUBLIC% is unset"
+        );
+        assert_eq!(
+            known.shortcut_roots().len(),
+            4,
+            "both Start Menus and both desktops are scanned"
+        );
+        let with_public = |name: &str| {
+            (name == "PUBLIC")
+                .then(|| PathBuf::from(r"D:\Users\Public"))
+                .or_else(|| vars(name))
+        };
+        let known = KnownPaths::from_env(&with_public);
+        assert_eq!(
+            key(known.public_desktop.as_deref()),
+            "d:/users/public/desktop"
+        );
     }
 
     #[test]
@@ -593,6 +707,70 @@ mod tests {
             target.join("keep.txt").exists(),
             "junction target is untouched"
         );
+    }
+
+    /// A cross-volume move (quarantine on `C:`, application on `D:`) cannot be a rename:
+    /// the tree is copied and the original deleted afterwards. A second file system is
+    /// needed to exercise that path; `/dev/shm` (tmpfs) provides one on Linux hosts, and
+    /// the test is skipped wherever the two directories share a file system.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn moves_across_file_systems_by_copying() {
+        use std::os::unix::fs::MetadataExt;
+
+        let dir = temp();
+        let target_root = dir.path().join("quarantine");
+        fs::create_dir_all(&target_root).unwrap();
+        let Ok(other) = tempfile::tempdir_in("/dev/shm") else {
+            eprintln!("/dev/shm is not available; cross-volume move check skipped");
+            return;
+        };
+        let source = other.path().join("App");
+        fs::create_dir_all(source.join("sub")).unwrap();
+        fs::write(source.join("one.bin"), vec![7u8; 4096]).unwrap();
+        fs::write(source.join("sub/two.bin"), vec![9u8; 512]).unwrap();
+        let device = |path: &Path| fs::metadata(path).map(|m| m.dev());
+        if matches!(
+            (device(&source), device(&target_root)),
+            (Ok(a), Ok(b)) if a == b
+        ) {
+            eprintln!(
+                "the temporary directories share a file system; cross-volume move check skipped"
+            );
+            return;
+        }
+        let target = target_root.join("App");
+        move_no_follow(&source, &target).expect("cross-volume move copies, then deletes");
+        assert_eq!(fs::read(target.join("one.bin")).unwrap(), vec![7u8; 4096]);
+        assert_eq!(
+            fs::read(target.join("sub/two.bin")).unwrap(),
+            vec![9u8; 512]
+        );
+        assert!(
+            !source.exists(),
+            "the original is removed once the copy is complete"
+        );
+    }
+
+    /// Only Windows refuses to delete read-only files, so only the Windows CI exercises
+    /// the attribute clearing (on Unix the removal succeeds on the first attempt).
+    #[cfg(windows)]
+    #[test]
+    fn deletes_read_only_files_after_clearing_the_attribute() {
+        let dir = temp();
+        let tree = dir.path().join("App");
+        fs::create_dir_all(&tree).unwrap();
+        let file = tree.join("read-only.ini");
+        fs::write(&file, "settings").unwrap();
+        let mut permissions = fs::metadata(&file).unwrap().permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(&file, permissions).unwrap();
+        assert!(
+            fs::metadata(&file).unwrap().permissions().readonly(),
+            "the fixture is read-only"
+        );
+        delete_tree_no_follow(&tree).expect("a read-only file must not stop the deletion");
+        assert!(!tree.exists());
     }
 
     #[test]

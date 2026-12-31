@@ -108,7 +108,9 @@ pub fn review(
     let palette = app.palette;
     let allowed = plan.allowed().count();
     let blocked = plan.blocked().count();
-    let has_medium = plan.allowed().any(|i| i.confidence == Confidence::Medium);
+    // Among all selected items, not only the allowed ones: the plan refuses
+    // Medium-confidence items until they are accepted in the review below.
+    let has_medium = items.iter().any(|i| i.confidence == Confidence::Medium);
     let requires_admin = plan.requires_admin();
     let elevated = app.elevated();
     ui.horizontal_wrapped(|ui| {

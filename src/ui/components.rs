@@ -35,9 +35,8 @@ pub enum Icon {
 }
 
 impl Icon {
-    /// Draw the icon centred in `rect` with the given colour.
-    pub fn paint(self, ui: &egui::Ui, rect: Rect, color: Color32) {
-        let painter = ui.painter().clone();
+    /// Build the icon's shapes centred in `rect` with the given colour.
+    pub fn shapes(self, rect: Rect, color: Color32) -> Vec<Shape> {
         let stroke = Stroke::new(1.6, color);
         let thin = Stroke::new(1.2, color);
         let c = rect.center();
@@ -240,7 +239,13 @@ impl Icon {
                 shapes.push(Shape::circle_stroke(p(0.3, 0.0), s * 0.3, stroke));
             }
         }
-        painter.add(egui::Shape::Vec(shapes));
+        shapes
+    }
+
+    /// Draw the icon centred in `rect` with the given colour.
+    pub fn paint(self, ui: &egui::Ui, rect: Rect, color: Color32) {
+        let painter = ui.painter().clone();
+        painter.add(egui::Shape::Vec(self.shapes(rect, color)));
     }
 
     pub fn kind(kind: crate::models::scan_result::ComponentKind) -> Icon {
@@ -296,16 +301,10 @@ pub fn badge(ui: &mut egui::Ui, text: &str, color: Color32, text_color: Color32)
         egui::FontId::proportional(super::theme::FONT_SMALL),
         text_color,
     );
-    let size = galley.size() + Vec2::new(12.0, 4.0);
+    let size = galley.size() + Vec2::new(14.0, 6.0);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
     let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(9), color.gamma_multiply(0.22));
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(9),
-        Stroke::new(1.0, color.gamma_multiply(0.6)),
-        egui::StrokeKind::Middle,
-    );
+    painter.rect_filled(rect, CornerRadius::same(10), color.gamma_multiply(0.16));
     painter.galley(rect.center() - galley.size() / 2.0, galley, text_color);
     response
 }
@@ -328,19 +327,19 @@ pub fn card<R>(
 ) -> R {
     let frame = egui::Frame::new()
         .fill(palette.surface)
-        .stroke(Stroke::new(1.0, palette.border))
-        .corner_radius(CornerRadius::same(10))
-        .inner_margin(egui::Margin::same(14));
+        .stroke(super::theme::hairline(palette))
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(egui::Margin::same(16));
     frame
         .show(ui, |ui| {
             if !title.is_empty() {
                 ui.label(
                     egui::RichText::new(tr(title))
                         .strong()
-                        .size(super::theme::FONT_BODY + 0.5)
+                        .size(super::theme::FONT_BODY + 1.0)
                         .color(palette.text),
                 );
-                ui.add_space(6.0);
+                ui.add_space(8.0);
             }
             add(ui)
         })
@@ -351,13 +350,18 @@ pub fn card<R>(
 pub fn metric(ui: &mut egui::Ui, palette: &Palette, value: &str, caption: &str) {
     let frame = egui::Frame::new()
         .fill(palette.surface)
-        .stroke(Stroke::new(1.0, palette.border))
-        .corner_radius(CornerRadius::same(10))
-        .inner_margin(egui::Margin::symmetric(16, 12));
+        .stroke(super::theme::hairline(palette))
+        .corner_radius(CornerRadius::same(12))
+        .inner_margin(egui::Margin::symmetric(18, 14));
     frame.show(ui, |ui| {
-        ui.set_min_height(54.0);
+        ui.set_min_height(64.0);
         ui.vertical(|ui| {
-            ui.label(egui::RichText::new(value).size(24.0).color(palette.text));
+            ui.label(
+                egui::RichText::new(value)
+                    .size(26.0)
+                    .strong()
+                    .color(palette.text),
+            );
             ui.label(
                 egui::RichText::new(tr(caption))
                     .size(super::theme::FONT_SMALL)
@@ -369,45 +373,68 @@ pub fn metric(ui: &mut egui::Ui, palette: &Palette, value: &str, caption: &str) 
 
 /// Search field with a leading icon.
 pub fn search_field(ui: &mut egui::Ui, text: &mut String, palette: &Palette) -> egui::Response {
-    let response = ui.horizontal(|ui| {
-        icon(ui, Icon::Search, 16.0, palette.text_dim);
-        let response = ui.add(
-            egui::TextEdit::singleline(text)
-                .desired_width(240.0)
-                .hint_text(tr("Search")),
-        );
-        if !text.is_empty() && icon_button(ui, Icon::Trash, "Clear", palette.text_dim).clicked() {
-            text.clear();
-        }
-        response
+    let frame = egui::Frame::new()
+        .fill(palette.surface_alt)
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(egui::Margin::symmetric(10, 4));
+    let response = frame.show(ui, |ui| {
+        ui.horizontal(|ui| {
+            icon(ui, Icon::Search, 15.0, palette.text_dim);
+            let response = ui.add(
+                egui::TextEdit::singleline(text)
+                    .desired_width(240.0)
+                    .frame(egui::Frame::NONE)
+                    .hint_text(tr("Search")),
+            );
+            if !text.is_empty() && icon_button(ui, Icon::Trash, "Clear", palette.text_dim).clicked()
+            {
+                text.clear();
+            }
+            response
+        })
     });
-    response.inner
+    response.inner.inner
 }
 
 /// Centered message with an icon when there is nothing to show.
 pub fn empty_state(ui: &mut egui::Ui, palette: &Palette, icon_kind: Icon, message: &str) {
-    ui.add_space(24.0);
+    ui.add_space(28.0);
     ui.vertical_centered(|ui| {
-        icon(ui, icon_kind, 36.0, palette.text_dim);
-        ui.add_space(8.0);
+        let rect = ui
+            .allocate_exact_size(Vec2::splat(64.0), egui::Sense::hover())
+            .0;
+        let painter = ui.painter();
+        painter.rect_filled(
+            rect,
+            CornerRadius::same(32),
+            palette.accent.gamma_multiply(0.1),
+        );
+        icon_kind.paint(ui, rect.shrink(18.0), palette.text_dim);
+        ui.add_space(12.0);
         ui.label(
             egui::RichText::new(tr(message))
                 .size(super::theme::FONT_BODY + 1.0)
                 .color(palette.text_dim),
         );
     });
-    ui.add_space(24.0);
+    ui.add_space(28.0);
 }
 
 /// Section heading inside a page.
 pub fn section_title(ui: &mut egui::Ui, palette: &Palette, text: &str) {
     ui.add_space(10.0);
-    ui.label(
-        egui::RichText::new(tr(text))
-            .size(15.0)
-            .strong()
-            .color(palette.text),
-    );
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(Vec2::new(3.0, 16.0), egui::Sense::hover());
+        ui.painter()
+            .rect_filled(rect, CornerRadius::same(2), palette.accent);
+        ui.add_space(4.0);
+        ui.label(
+            egui::RichText::new(tr(text))
+                .size(16.0)
+                .strong()
+                .color(palette.text),
+        );
+    });
     ui.add_space(4.0);
 }
 
@@ -425,13 +452,13 @@ pub fn kv(ui: &mut egui::Ui, palette: &Palette, key: &str, value: impl Into<Stri
 /// Warning banner.
 pub fn banner(ui: &mut egui::Ui, palette: &Palette, kind: Icon, color: Color32, text: &str) {
     let frame = egui::Frame::new()
-        .fill(color.gamma_multiply(0.15))
-        .stroke(Stroke::new(1.0, color.gamma_multiply(0.5)))
-        .corner_radius(CornerRadius::same(8))
-        .inner_margin(egui::Margin::symmetric(12, 8));
+        .fill(color.gamma_multiply(0.12))
+        .stroke(Stroke::new(1.0, color.gamma_multiply(0.3)))
+        .corner_radius(CornerRadius::same(10))
+        .inner_margin(egui::Margin::symmetric(14, 10));
     frame.show(ui, |ui| {
         ui.horizontal(|ui| {
-            icon(ui, kind, 16.0, color);
+            icon(ui, kind, 18.0, color);
             ui.label(egui::RichText::new(text).color(palette.text));
         });
     });
@@ -473,9 +500,9 @@ pub fn centered_text(painter: &egui::Painter, rect: Rect, text: &str, color: Col
 /// Allocate a full-width, fixed-height strip (used for progress bars in headers).
 pub fn progress_strip(ui: &mut egui::Ui, fraction: f32, color: Color32) {
     let (rect, _) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), 4.0), egui::Sense::hover());
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), 5.0), egui::Sense::hover());
     let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(2), color.gamma_multiply(0.25));
+    painter.rect_filled(rect, CornerRadius::same(3), color.gamma_multiply(0.18));
     painter.rect_filled(
         Rect::from_min_max(
             rect.min,
@@ -484,7 +511,7 @@ pub fn progress_strip(ui: &mut egui::Ui, fraction: f32, color: Color32) {
                 rect.max.y,
             ),
         ),
-        CornerRadius::same(2),
+        CornerRadius::same(3),
         color,
     );
 }
@@ -542,7 +569,7 @@ pub fn status_badge(
 
 /// Primary button with a coloured fill.
 pub fn primary_button(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Response {
-    ui.add(egui::Button::new(tr(text)).fill(color))
+    ui.add(egui::Button::new(egui::RichText::new(tr(text)).strong()).fill(color))
 }
 
 /// Drop-down over `(value, label)` options; unknown current values are shown by their label
@@ -600,15 +627,22 @@ pub fn tabs(ui: &mut egui::Ui, palette: &Palette, labels: &[&str], selected: &mu
         for (index, label) in labels.iter().enumerate() {
             let active = index == *selected;
             let response = ui.add(
-                egui::Button::new(tr(label))
-                    .frame(false)
-                    .fill(if active {
-                        palette.accent.gamma_multiply(0.2)
-                    } else {
-                        Color32::TRANSPARENT
-                    })
-                    .selected(active),
+                egui::Button::new(egui::RichText::new(tr(label)).color(if active {
+                    palette.text
+                } else {
+                    palette.text_dim
+                }))
+                .frame(false),
             );
+            if active {
+                let rect = response.rect;
+                let bar = Rect::from_min_size(
+                    Pos2::new(rect.left(), rect.bottom() + 1.0),
+                    Vec2::new(rect.width(), 2.5),
+                );
+                ui.painter()
+                    .rect_filled(bar, CornerRadius::same(2), palette.accent);
+            }
             if response.clicked() && index != *selected {
                 *selected = index;
                 changed = true;

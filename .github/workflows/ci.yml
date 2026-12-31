@@ -1,7 +1,10 @@
 name: CI
 
-# Every push and pull request: format, lint, type-check, tests and a release build on
-# Windows. Nothing here publishes anything; see release.yml for tagged versions.
+# Every push and pull request: format, lint, type-check and tests on Windows (the
+# shipped platform) and on Linux, where the engine runs against the in-memory providers
+# and the cross-volume code paths are exercised for real (`/dev/shm` is a second file
+# system there). The release build and the artifact are produced on Windows only.
+# Nothing here publishes anything; see release.yml for tagged versions.
 
 on:
   push:
@@ -24,9 +27,13 @@ env:
 
 jobs:
   ci:
-    name: Build, lint and test (windows-latest)
-    runs-on: windows-latest
+    name: Build, lint and test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
     steps:
       - name: Check out the repository
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -64,11 +71,15 @@ jobs:
         run: cargo test --all-targets
         shell: pwsh
 
+      # The application itself is Windows-only: the release build and the artifact are
+      # produced on the Windows runner of the matrix.
       - name: Build the release executable
+        if: runner.os == 'Windows'
         run: cargo build --release --target x86_64-pc-windows-msvc
         shell: pwsh
 
       - name: Upload the build artifact
+        if: runner.os == 'Windows'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: deep-uninstaller-windows-x64

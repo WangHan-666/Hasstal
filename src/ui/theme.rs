@@ -1,5 +1,9 @@
 //! Design system: colours, typography, spacing and reusable visual tokens for the dark
 //! (default) and light themes.
+//!
+//! The look is flat and calm: deep neutral surfaces, hairline borders, one blue accent,
+//! rounded controls and generous spacing. Widgets get their look from the widget styles
+//! below, so pages and components only need the palette.
 
 use egui::{Color32, CornerRadius, Margin, Stroke, Vec2};
 
@@ -25,35 +29,35 @@ pub struct Palette {
 impl Palette {
     pub fn dark() -> Self {
         Palette {
-            background: Color32::from_rgb(0x14, 0x16, 0x1b),
-            surface: Color32::from_rgb(0x1d, 0x21, 0x28),
-            surface_alt: Color32::from_rgb(0x26, 0x2b, 0x34),
-            border: Color32::from_rgb(0x33, 0x39, 0x45),
-            text: Color32::from_rgb(0xe8, 0xea, 0xed),
-            text_dim: Color32::from_rgb(0x9a, 0xa3, 0xaf),
-            accent: Color32::from_rgb(0x3b, 0x82, 0xf6),
-            accent_hover: Color32::from_rgb(0x60, 0xa5, 0xfa),
-            accent_text: Color32::from_rgb(0x93, 0xc5, 0xfd),
-            success: Color32::from_rgb(0x34, 0xd3, 0x99),
+            background: Color32::from_rgb(0x0f, 0x11, 0x15),
+            surface: Color32::from_rgb(0x16, 0x1a, 0x20),
+            surface_alt: Color32::from_rgb(0x1f, 0x25, 0x2f),
+            border: Color32::from_rgb(0x27, 0x2d, 0x38),
+            text: Color32::from_rgb(0xee, 0xf1, 0xf6),
+            text_dim: Color32::from_rgb(0x97, 0xa1, 0xb2),
+            accent: Color32::from_rgb(0x4c, 0x8d, 0xff),
+            accent_hover: Color32::from_rgb(0x6e, 0xa4, 0xff),
+            accent_text: Color32::from_rgb(0x8e, 0xb8, 0xff),
+            success: Color32::from_rgb(0x3e, 0xcf, 0x8e),
             warning: Color32::from_rgb(0xfb, 0xbf, 0x24),
             danger: Color32::from_rgb(0xf8, 0x71, 0x71),
-            info: Color32::from_rgb(0x60, 0xa5, 0xfa),
+            info: Color32::from_rgb(0x6e, 0xa4, 0xff),
             dark: true,
         }
     }
 
     pub fn light() -> Self {
         Palette {
-            background: Color32::from_rgb(0xf3, 0xf4, 0xf6),
+            background: Color32::from_rgb(0xf4, 0xf5, 0xf7),
             surface: Color32::WHITE,
-            surface_alt: Color32::from_rgb(0xe9, 0xec, 0xf1),
-            border: Color32::from_rgb(0xd0, 0xd5, 0xdd),
-            text: Color32::from_rgb(0x1f, 0x24, 0x2b),
-            text_dim: Color32::from_rgb(0x5b, 0x64, 0x70),
+            surface_alt: Color32::from_rgb(0xed, 0xef, 0xf3),
+            border: Color32::from_rgb(0xe0, 0xe4, 0xea),
+            text: Color32::from_rgb(0x16, 0x19, 0x1f),
+            text_dim: Color32::from_rgb(0x62, 0x6b, 0x78),
             accent: Color32::from_rgb(0x25, 0x63, 0xeb),
-            accent_hover: Color32::from_rgb(0x1d, 0x4e, 0xd8),
-            accent_text: Color32::from_rgb(0x1e, 0x40, 0xaf),
-            success: Color32::from_rgb(0x05, 0x96, 0x6e),
+            accent_hover: Color32::from_rgb(0x1d, 0x4f, 0xd8),
+            accent_text: Color32::from_rgb(0x1d, 0x4e, 0xd8),
+            success: Color32::from_rgb(0x0e, 0x9f, 0x6e),
             warning: Color32::from_rgb(0xb4, 0x53, 0x09),
             danger: Color32::from_rgb(0xdc, 0x26, 0x26),
             info: Color32::from_rgb(0x25, 0x63, 0xeb),
@@ -81,17 +85,23 @@ impl Palette {
 }
 
 /// Typography sizes (points).
-pub const FONT_SMALL: f32 = 11.5;
-pub const FONT_BODY: f32 = 13.5;
-pub const FONT_BUTTON: f32 = 13.0;
-pub const FONT_HEADING: f32 = 20.0;
-pub const FONT_TITLE: f32 = 26.0;
+pub const FONT_SMALL: f32 = 12.0;
+pub const FONT_BODY: f32 = 14.0;
+pub const FONT_BUTTON: f32 = 13.5;
+pub const FONT_HEADING: f32 = 19.0;
+pub const FONT_TITLE: f32 = 24.0;
 
 /// Layout metrics in points.
-pub const SIDEBAR_WIDTH: f32 = 208.0;
-pub const HEADER_HEIGHT: f32 = 52.0;
-pub const ITEM_SPACING: Vec2 = Vec2::new(8.0, 6.0);
-pub const ROW_HEIGHT: f32 = 22.0;
+pub const SIDEBAR_WIDTH: f32 = 216.0;
+pub const HEADER_HEIGHT: f32 = 56.0;
+pub const ITEM_SPACING: Vec2 = Vec2::new(10.0, 8.0);
+pub const ROW_HEIGHT: f32 = 26.0;
+pub const STATUS_HEIGHT: f32 = 26.0;
+
+/// Hairline used for card borders and separators (half-strength border colour).
+pub fn hairline(palette: &Palette) -> Stroke {
+    Stroke::new(1.0, palette.border.gamma_multiply(0.6))
+}
 
 /// Apply the complete theme to the context and select the theme preference
 /// (dark, light or following the system).
@@ -100,7 +110,7 @@ pub fn apply(ctx: &egui::Context, preference: egui::ThemePreference) {
     style.visuals = visuals(preference != egui::ThemePreference::Light);
     style.spacing = spacing();
     style.text_styles = text_styles();
-    style.animation_time = 0.08;
+    style.animation_time = 0.12;
     style.always_scroll_the_only_direction = false;
     style.scroll_animation = egui::style::ScrollAnimation::none();
     // egui keeps one style per theme plus a global override; all three carry the palette
@@ -119,11 +129,11 @@ fn visuals(dark: bool) -> egui::Visuals {
     };
     visuals.panel_fill = p.background;
     visuals.window_fill = p.surface;
-    visuals.window_stroke = Stroke::new(1.0, p.border);
-    visuals.window_corner_radius = CornerRadius::same(10);
+    visuals.window_stroke = hairline(&p);
+    visuals.window_corner_radius = CornerRadius::same(14);
     visuals.faint_bg_color = p.surface_alt;
     visuals.extreme_bg_color = if dark {
-        Color32::from_rgb(0x10, 0x12, 0x16)
+        Color32::from_rgb(0x0b, 0x0d, 0x10)
     } else {
         Color32::WHITE
     };
@@ -131,38 +141,45 @@ fn visuals(dark: bool) -> egui::Visuals {
     visuals.hyperlink_color = p.accent_text;
     visuals.warn_fg_color = p.warning;
     visuals.error_fg_color = p.danger;
-    visuals.selection.bg_fill = p.accent.gamma_multiply(0.35);
+    visuals.selection.bg_fill = p.accent.gamma_multiply(0.3);
     visuals.selection.stroke.color = p.accent_text;
     visuals.button_frame = true;
     let widgets = &mut visuals.widgets;
-    for (set, factor) in [
+    for set in [
         &mut widgets.inactive,
         &mut widgets.hovered,
         &mut widgets.active,
-    ]
-    .iter_mut()
-    .zip([0.0f32, 1.0, 2.0])
-    {
-        set.weak_bg_fill = p.surface_alt;
-        set.bg_fill = p.accent.gamma_multiply(0.75 + factor * 0.1);
-        set.bg_stroke = Stroke::new(1.0, p.border);
+    ] {
+        set.corner_radius = CornerRadius::same(8);
         set.fg_stroke = Stroke::new(1.0, p.text);
+        set.bg_stroke = Stroke::NONE;
     }
-    widgets.noninteractive.bg_stroke = Stroke::new(1.0, p.border);
-    widgets.noninteractive.fg_stroke = Stroke::new(1.0, p.text);
+    // Flat controls: the fill carries the state, strokes stay off.
+    widgets.inactive.weak_bg_fill = p.surface_alt;
+    widgets.inactive.bg_fill = p.surface_alt;
+    widgets.hovered.weak_bg_fill = p.border.gamma_multiply(0.45);
+    widgets.hovered.bg_fill = p.border.gamma_multiply(0.45);
+    widgets.hovered.bg_stroke = Stroke::new(1.0, p.accent.gamma_multiply(0.45));
+    widgets.active.weak_bg_fill = p.accent.gamma_multiply(0.3);
+    widgets.active.bg_fill = p.accent.gamma_multiply(0.7);
+    widgets.active.bg_stroke = Stroke::new(1.0, p.accent);
+    widgets.noninteractive.bg_stroke = hairline(&p);
+    widgets.noninteractive.fg_stroke = Stroke::new(1.0, p.text_dim);
     widgets.noninteractive.weak_bg_fill = p.surface;
+    widgets.noninteractive.corner_radius = CornerRadius::same(8);
     visuals
 }
 
 fn spacing() -> egui::style::Spacing {
     egui::style::Spacing {
         item_spacing: ITEM_SPACING,
-        button_padding: Vec2::new(10.0, 5.0),
-        indent: 18.0,
-        interact_size: Vec2::new(28.0, 24.0),
-        text_edit_width: 260.0,
-        window_margin: Margin::same(14),
-        tooltip_width: 360.0,
+        button_padding: Vec2::new(14.0, 7.0),
+        indent: 20.0,
+        interact_size: Vec2::new(32.0, 26.0),
+        text_edit_width: 280.0,
+        window_margin: Margin::same(16),
+        icon_width: 18.0,
+        tooltip_width: 380.0,
         ..Default::default()
     }
 }
@@ -174,12 +191,12 @@ fn text_styles() -> std::collections::BTreeMap<egui::TextStyle, egui::FontId> {
         (TextStyle::Body, FontId::proportional(FONT_BODY)),
         (TextStyle::Button, FontId::proportional(FONT_BUTTON)),
         (TextStyle::Heading, FontId::proportional(FONT_HEADING)),
-        (TextStyle::Monospace, FontId::monospace(12.5)),
+        (TextStyle::Monospace, FontId::monospace(13.0)),
         (
             TextStyle::Name("Title".into()),
             FontId::proportional(FONT_TITLE),
         ),
-        (TextStyle::Name("Card".into()), FontId::proportional(30.0)),
+        (TextStyle::Name("Card".into()), FontId::proportional(28.0)),
     ]
     .into_iter()
     .collect()
@@ -203,9 +220,24 @@ mod tests {
         assert!(styles[&egui::TextStyle::Heading].size == FONT_HEADING);
         let spacing = spacing();
         assert_eq!(spacing.item_spacing, ITEM_SPACING);
-        let visuals = visuals(true);
-        assert_eq!(visuals.panel_fill, dark.background);
-        assert_eq!(visuals.override_text_color, Some(dark.text));
+        assert!(spacing.icon_width >= 16.0, "roomy checkbox and combo icons");
+        let dark_visuals = visuals(true);
+        assert_eq!(dark_visuals.panel_fill, dark.background);
+        assert_eq!(dark_visuals.override_text_color, Some(dark.text));
+        assert_eq!(
+            dark_visuals.widgets.inactive.bg_stroke,
+            Stroke::NONE,
+            "inactive controls stay flat"
+        );
+        assert_eq!(
+            dark_visuals.widgets.hovered.bg_stroke.color,
+            dark.accent.gamma_multiply(0.45),
+            "hover is announced by a soft accent hairline"
+        );
+        let light_visuals = visuals(false);
+        assert_eq!(light_visuals.panel_fill, light.background);
+        assert_eq!(light_visuals.override_text_color, Some(light.text));
+        assert_eq!(hairline(&dark).width, 1.0);
     }
 
     #[test]

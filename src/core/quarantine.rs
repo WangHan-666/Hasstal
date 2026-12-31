@@ -204,22 +204,15 @@ impl Quarantine {
                 "refusing to store {original_display} outside the quarantine"
             )));
         }
-        filesystem::move_no_follow(source, &target)
-            .map_err(|error| Error::io(source.to_path_buf().to_string_lossy(), error))?;
-        if !target.symlink_metadata().is_ok() {
-            return Err(Error::io(
-                target.to_string_lossy(),
-                std::io::Error::other("the item did not arrive in quarantine"),
-            ));
-        }
+        // The kind follows the item on disk (a directory tree stays a directory entry).
+        let kind = match filesystem::entry_kind(source) {
+            Ok(filesystem::EntryKind::Directory) => QuarantineEntryKind::Directory,
+            _ => QuarantineEntryKind::File,
+        };
         let entry = QuarantineEntry {
             id: uuid::Uuid::new_v4().to_string(),
             session_id: manifest.session_id.clone(),
-            kind: if target.is_dir() {
-                QuarantineEntryKind::Directory
-            } else {
-                QuarantineEntryKind::File
-            },
+            kind,
             original_location: original_display.to_string(),
             original_native: Some(source.to_path_buf()),
             stored_path: Some(relative),
@@ -230,8 +223,38 @@ impl Quarantine {
             registry_backup: None,
             component_backup: None,
         };
-        manifest.entries.push(entry.clone());
-        self.save_manifest(manifest)?;
+        // On the same volume the move is a single rename and the entry is recorded right
+        // after it. Across volumes the copy is complete before the original is removed;
+        // the entry is recorded between the two, so that an original which cannot be
+        // removed completely still leaves a restorable entry rather than an unrecorded
+        // copy in the quarantine.
+        let mut recorded = false;
+        let moved = filesystem::move_no_follow_with(source, &target, || {
+            manifest.entries.push(entry.clone());
+            recorded = true;
+            self.save_manifest(manifest).map_err(std::io::Error::other)
+        });
+        match moved {
+            Ok(()) => {}
+            Err(error) if recorded => {
+                return Err(Error::Validation(format!(
+                    "{original_display} is stored in the quarantine, but the original could not be removed completely ({error}); it can be restored from the quarantine"
+                )));
+            }
+            Err(error) => {
+                return Err(Error::io(source.to_path_buf().to_string_lossy(), error));
+            }
+        }
+        if !target.symlink_metadata().is_ok() {
+            return Err(Error::io(
+                target.to_string_lossy(),
+                std::io::Error::other("the item did not arrive in quarantine"),
+            ));
+        }
+        if !recorded {
+            manifest.entries.push(entry.clone());
+            self.save_manifest(manifest)?;
+        }
         Ok(entry)
     }
 
@@ -669,6 +692,69 @@ mod tests {
             "traversal ids are refused"
         );
         assert!(quarantine.session_dir("..\\x").is_err());
+    }
+
+    /// Across volumes the copy is complete before the original is removed. When that
+    /// removal fails half-way (here: a sub-directory nobody may write to) the entry must
+    /// still be recorded, because the quarantined copy is complete and restorable.
+    /// Needs a second file system (`/dev/shm` on Linux); skipped where there is none.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn cross_volume_move_records_the_entry_when_the_removal_fails() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+        let dir = tempfile::tempdir().unwrap();
+        let quarantine = Quarantine::new(dir.path().join("quarantine"));
+        let Ok(other) = tempfile::tempdir_in("/dev/shm") else {
+            eprintln!("/dev/shm is not available; cross-volume quarantine check skipped");
+            return;
+        };
+        let app = other.path().join("Apps/Zoom");
+        std::fs::create_dir_all(app.join("locked")).unwrap();
+        std::fs::write(app.join("zoom.exe"), "binary").unwrap();
+        std::fs::write(app.join("locked/zoom.dll"), "library").unwrap();
+        std::fs::set_permissions(app.join("locked"), std::fs::Permissions::from_mode(0o555))
+            .unwrap();
+        let device = |path: &Path| std::fs::metadata(path).map(|m| m.dev());
+        if matches!(
+            (device(&app), device(dir.path())),
+            (Ok(a), Ok(b)) if a == b
+        ) {
+            eprintln!("the temporary directories share a file system; cross-volume quarantine check skipped");
+            return;
+        }
+        let mut manifest = quarantine
+            .create_manifest("session-1", "Zoom", "quarantine")
+            .unwrap();
+        let error = quarantine
+            .quarantine_file(&mut manifest, &app, r"C:\Apps\Zoom", 13)
+            .expect_err("the original cannot be removed completely");
+        let message = error.to_string();
+        assert!(
+            message.contains("stored in the quarantine")
+                && message.contains("restored from the quarantine"),
+            "the user learns what happened: {message}"
+        );
+        let loaded = quarantine.load_manifest("session-1").unwrap();
+        assert_eq!(loaded.entries.len(), 1, "the copy is recorded");
+        let entry = &loaded.entries[0];
+        assert_eq!(entry.status, Quarantined);
+        let stored = quarantine.stored_path(entry).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(stored.join("zoom.exe")).unwrap(),
+            "binary"
+        );
+        assert_eq!(
+            std::fs::read_to_string(stored.join("locked/zoom.dll")).unwrap(),
+            "library",
+            "the quarantined copy is complete"
+        );
+        assert!(
+            app.join("locked/zoom.dll").exists(),
+            "the file that could not be removed is still in place"
+        );
+        std::fs::set_permissions(app.join("locked"), std::fs::Permissions::from_mode(0o755))
+            .unwrap();
     }
 
     #[test]

@@ -34,7 +34,7 @@ use crate::services::uninstall_service::{UninstallOutcome, UninstallProgress, Un
 use crate::services::Platform;
 use crate::utils::logger::LogHandle;
 
-use super::components::{badge, banner, icon_button, search_field, Icon};
+use super::components::{banner, icon_button, search_field, Icon};
 use super::i18n::{self, tr};
 use super::pages;
 use super::theme::{self, Palette};
@@ -170,8 +170,23 @@ pub enum PendingAction {
 pub struct Toast {
     pub message: String,
     pub color: Color32,
+    pub icon: super::components::Icon,
     pub until: Instant,
 }
+
+/// Grouped navigation sections (Revo-style): a caption followed by its pages.
+const NAV_GROUPS: &[(&str, &[Page])] = &[
+    ("Overview", &[Page::Dashboard]),
+    (
+        "Uninstaller",
+        &[Page::Installed, Page::DeepUninstaller, Page::Leftovers],
+    ),
+    (
+        "System",
+        &[Page::Components, Page::Quarantine, Page::History],
+    ),
+    ("Settings", &[Page::Settings, Page::About]),
+];
 
 /// Filter for leftover tables.
 #[derive(Debug, Clone, Default)]
@@ -531,6 +546,7 @@ impl DeepApp {
         self.toasts.push_back(Toast {
             message: message.into(),
             color: self.palette.success,
+            icon: super::components::Icon::Check,
             until: Instant::now() + Duration::from_secs(5),
         });
     }
@@ -539,6 +555,7 @@ impl DeepApp {
         self.toasts.push_back(Toast {
             message: message.into(),
             color: self.palette.warning,
+            icon: super::components::Icon::Warning,
             until: Instant::now() + Duration::from_secs(7),
         });
     }
@@ -547,6 +564,7 @@ impl DeepApp {
         self.toasts.push_back(Toast {
             message: message.into(),
             color: self.palette.danger,
+            icon: super::components::Icon::Warning,
             until: Instant::now() + Duration::from_secs(9),
         });
     }
@@ -1693,7 +1711,7 @@ impl DeepApp {
             });
         let header_frame = egui::Frame::new()
             .fill(palette.surface)
-            .inner_margin(egui::Margin::symmetric(20, 8));
+            .inner_margin(egui::Margin::symmetric(24, 10));
         egui::Panel::top("header")
             .exact_size(theme::HEADER_HEIGHT)
             .frame(header_frame)
@@ -1702,80 +1720,332 @@ impl DeepApp {
             });
         let central = egui::Frame::new()
             .fill(palette.background)
-            .inner_margin(egui::Margin::same(18));
+            .inner_margin(egui::Margin::same(24));
         egui::CentralPanel::default().frame(central).show(ui, |ui| {
+            ui.add_space(2.0);
+            self.command_bar(ui);
+            ui.add_space(6.0);
             egui::ScrollArea::vertical()
                 .auto_shrink([false, false])
                 .show(ui, |ui| self.page(ui));
         });
+        let status_frame = egui::Frame::new()
+            .fill(palette.surface)
+            .inner_margin(egui::Margin::symmetric(24, 4));
+        egui::Panel::bottom("status")
+            .exact_size(theme::STATUS_HEIGHT)
+            .frame(status_frame)
+            .show(ui, |ui| {
+                let clip = ui.clip_rect();
+                ui.painter().line_segment(
+                    [
+                        egui::pos2(clip.left(), clip.top() + 0.5),
+                        egui::pos2(clip.right(), clip.top() + 0.5),
+                    ],
+                    theme::hairline(&palette),
+                );
+                ui.horizontal(|ui| {
+                    let apps = self.installed.len();
+                    ui.add(
+                        egui::Label::new(
+                            egui::RichText::new(
+                                tr("Apps installed: {n}").replace("{n}", &apps.to_string()),
+                            )
+                            .size(theme::FONT_SMALL)
+                            .color(palette.text_dim),
+                        )
+                        .selectable(false),
+                    );
+                    let quarantined: u64 = self
+                        .quarantine_sessions
+                        .iter()
+                        .map(|session| session.total_size)
+                        .sum();
+                    if quarantined > 0 {
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(tr("Quarantine: {size}").replace(
+                                    "{size}",
+                                    &crate::utils::format::human_size(quarantined),
+                                ))
+                                .size(theme::FONT_SMALL)
+                                .color(palette.text_dim),
+                            )
+                            .selectable(false),
+                        );
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let status = if self.elevated() {
+                            "Running as administrator"
+                        } else {
+                            "Running with standard rights"
+                        };
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(tr(status))
+                                    .size(theme::FONT_SMALL)
+                                    .color(palette.text_dim),
+                            )
+                            .selectable(false),
+                        );
+                        ui.add(
+                            egui::Label::new(
+                                egui::RichText::new(format!("v{}", crate::VERSION))
+                                    .size(theme::FONT_SMALL)
+                                    .color(palette.text_dim),
+                            )
+                            .selectable(false),
+                        );
+                    });
+                });
+            });
         let ctx = ui.ctx().clone();
         self.show_dialogs(&ctx);
         self.show_toasts(&ctx);
     }
 
+    /// Revo-style command bar: the page's main actions as icon buttons.
+    fn command_bar(&mut self, ui: &mut egui::Ui) {
+        let palette = self.palette;
+        let page = self.page;
+        let mut navigate: Option<Page> = None;
+        ui.horizontal(|ui| {
+            match page {
+                Page::Dashboard => {
+                    if command_button(ui, &palette, Icon::Refresh, "Refresh", true, false) {
+                        self.refresh_apps();
+                        self.load_history();
+                        self.load_components();
+                        self.toast("Refreshed");
+                    }
+                    if command_button(ui, &palette, Icon::Scan, "Leftover scanner", true, false) {
+                        navigate = Some(Page::Leftovers);
+                    }
+                }
+                Page::Installed => {
+                    let selected = self.installed_selected.clone();
+                    if command_button(
+                        ui,
+                        &palette,
+                        Icon::Uninstall,
+                        "Uninstall selected",
+                        selected.is_some(),
+                        true,
+                    ) {
+                        if let Some(id) = selected {
+                            self.request_uninstall(&id);
+                        }
+                    }
+                    if command_button(ui, &palette, Icon::Refresh, "Refresh", true, false) {
+                        self.refresh_apps();
+                    }
+                }
+                Page::Leftovers => {
+                    if command_button(ui, &palette, Icon::Refresh, "Refresh", true, false) {
+                        self.leftover_targets();
+                        self.load_orphans();
+                    }
+                }
+                Page::Components => {
+                    if command_button(ui, &palette, Icon::Refresh, "Refresh", true, false) {
+                        self.load_components();
+                    }
+                }
+                Page::Quarantine => {
+                    let entry = self.quarantine_selected_entry.clone();
+                    let session = self.quarantine_selected.clone();
+                    let restore = command_button(
+                        ui,
+                        &palette,
+                        Icon::Restore,
+                        "Restore",
+                        entry.is_some(),
+                        false,
+                    );
+                    let purge = command_button(
+                        ui,
+                        &palette,
+                        Icon::Trash,
+                        "Delete permanently",
+                        entry.is_some() || session.is_some(),
+                        false,
+                    );
+                    if command_button(ui, &palette, Icon::Refresh, "Refresh", true, false) {
+                        self.load_quarantine();
+                    }
+                    if restore {
+                        if let Some(id) = entry.clone() {
+                            self.request_restore(&id);
+                        }
+                    }
+                    if purge {
+                        if let Some(id) = entry {
+                            self.request_purge_entry(&id);
+                        } else if let Some(id) = session {
+                            self.request_purge_session(&id);
+                        }
+                    }
+                }
+                Page::History => {
+                    let thirty_days = (chrono::Local::now() - chrono::Duration::days(30))
+                        .format("%Y-%m-%d")
+                        .to_string();
+                    if command_button(
+                        ui,
+                        &palette,
+                        Icon::File,
+                        "Export history (JSON)",
+                        true,
+                        false,
+                    ) {
+                        self.export_history(false);
+                    }
+                    if command_button(
+                        ui,
+                        &palette,
+                        Icon::File,
+                        "Export history (Markdown)",
+                        true,
+                        false,
+                    ) {
+                        self.export_history(true);
+                    }
+                    if command_button(
+                        ui,
+                        &palette,
+                        Icon::Trash,
+                        "Clear older than 30 days",
+                        true,
+                        false,
+                    ) {
+                        self.confirm(
+                            "Clear history",
+                            tr(
+                                "Delete the history entries older than 30 days? Quarantined files are kept.",
+                            ),
+                            Vec::new(),
+                            true,
+                            PendingAction::ClearHistory { before: thirty_days },
+                        );
+                    }
+                    if command_button(
+                        ui,
+                        &palette,
+                        Icon::Trash,
+                        "Clear all history",
+                        true,
+                        false,
+                    ) {
+                        self.confirm(
+                            "Clear history",
+                            tr(
+                                "Delete the complete history? Quarantined files are kept; only the records are removed.",
+                            ),
+                            Vec::new(),
+                            true,
+                            PendingAction::ClearHistory {
+                                before: "9999".to_string(),
+                            },
+                        );
+                    }
+                }
+                Page::DeepUninstaller | Page::Settings | Page::About => {}
+            }
+        });
+        if let Some(page) = navigate {
+            self.page = page;
+            self.page_entered();
+        }
+    }
+
     fn sidebar(&mut self, ui: &mut egui::Ui) {
         let palette = self.palette;
-        ui.add_space(16.0);
+        ui.add_space(20.0);
         ui.horizontal(|ui| {
-            ui.add_space(16.0);
-            let (rect, _) = ui.allocate_exact_size(Vec2::splat(28.0), egui::Sense::hover());
+            ui.add_space(18.0);
+            let (rect, _) = ui.allocate_exact_size(Vec2::splat(30.0), egui::Sense::hover());
             Icon::Shield.paint(ui, rect, palette.accent);
             ui.label(
                 egui::RichText::new(crate::APP_NAME)
-                    .size(16.0)
+                    .size(16.5)
                     .strong()
                     .color(palette.text),
             );
         });
-        ui.add_space(12.0);
-        ui.separator();
-        ui.add_space(8.0);
+        ui.add_space(16.0);
         let mut navigate: Option<Page> = None;
-        for page in Page::ALL {
-            let selected = self.page == page;
-            let id = ui.make_persistent_id(("navigation", page));
-            let hovered = !selected && ui.ctx().read_response(id).is_some_and(|r| r.hovered());
-            let fill = if selected {
-                palette.accent.gamma_multiply(0.22)
-            } else if hovered {
-                palette.surface_alt
-            } else {
-                Color32::TRANSPARENT
-            };
-            let frame = egui::Frame::new()
-                .fill(fill)
-                .corner_radius(egui::CornerRadius::same(8))
-                .inner_margin(egui::Margin::symmetric(12, 8));
-            let response = frame
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        let (rect, _) =
-                            ui.allocate_exact_size(Vec2::splat(18.0), egui::Sense::hover());
-                        page.icon().paint(
-                            ui,
-                            rect,
-                            if selected {
-                                palette.accent_text
-                            } else {
-                                palette.text_dim
-                            },
-                        );
-                        let label = egui::RichText::new(tr(page.title()))
-                            .size(theme::FONT_BODY)
-                            .color(if selected {
-                                palette.text
-                            } else {
-                                palette.text_dim
-                            });
-                        ui.add(egui::Label::new(label).selectable(false));
-                    });
-                })
-                .response;
-            let response = ui
-                .interact(response.rect, id, egui::Sense::click())
-                .on_hover_cursor(egui::CursorIcon::PointingHand);
-            if response.clicked() {
-                navigate = Some(page);
+        for (caption, pages) in NAV_GROUPS {
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                ui.add_space(18.0);
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(tr(caption))
+                            .size(theme::FONT_SMALL)
+                            .strong()
+                            .color(palette.text_dim),
+                    )
+                    .selectable(false),
+                );
+            });
+            ui.add_space(4.0);
+            for page in *pages {
+                let selected = self.page == *page;
+                let id = ui.make_persistent_id(("navigation", page));
+                let hovered = !selected && ui.ctx().read_response(id).is_some_and(|r| r.hovered());
+                let fill = if selected {
+                    palette.accent.gamma_multiply(0.22)
+                } else if hovered {
+                    palette.surface_alt
+                } else {
+                    Color32::TRANSPARENT
+                };
+                let frame = egui::Frame::new()
+                    .fill(fill)
+                    .corner_radius(egui::CornerRadius::same(10))
+                    .inner_margin(egui::Margin::symmetric(14, 10));
+                let response = frame
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let (rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(18.0), egui::Sense::hover());
+                            page.icon().paint(
+                                ui,
+                                rect,
+                                if selected {
+                                    palette.accent_text
+                                } else {
+                                    palette.text_dim
+                                },
+                            );
+                            let label = egui::RichText::new(tr(page.title()))
+                                .size(theme::FONT_BODY)
+                                .color(if selected {
+                                    palette.text
+                                } else {
+                                    palette.text_dim
+                                });
+                            ui.add(egui::Label::new(label).selectable(false));
+                        });
+                    })
+                    .response;
+                if selected {
+                    let rect = response.rect;
+                    ui.painter().rect_filled(
+                        egui::Rect::from_min_size(
+                            egui::pos2(rect.left(), rect.center().y - 10.0),
+                            Vec2::new(3.0, 20.0),
+                        ),
+                        egui::CornerRadius::same(2),
+                        palette.accent,
+                    );
+                }
+                let response = ui
+                    .interact(response.rect, id, egui::Sense::click())
+                    .on_hover_cursor(egui::CursorIcon::PointingHand);
+                if response.clicked() {
+                    navigate = Some(*page);
+                }
             }
         }
         if let Some(page) = navigate {
@@ -1838,7 +2108,15 @@ impl DeepApp {
             );
             if busy {
                 ui.add_space(8.0);
-                badge(ui, &tr("Working..."), palette.warning, palette.text);
+                ui.add(egui::Spinner::new().size(15.0));
+                ui.add(
+                    egui::Label::new(
+                        egui::RichText::new(tr("Working..."))
+                            .size(theme::FONT_SMALL)
+                            .color(palette.text_dim),
+                    )
+                    .selectable(false),
+                );
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if icon_button(ui, Icon::Settings, "Settings", palette.text_dim).clicked() {
@@ -1860,6 +2138,15 @@ impl DeepApp {
                 }
             });
         });
+        // Hairline under the header separates it from the page without a hard border.
+        let clip = ui.clip_rect();
+        ui.painter().line_segment(
+            [
+                egui::pos2(clip.left(), clip.bottom() - 0.5),
+                egui::pos2(clip.right(), clip.bottom() - 0.5),
+            ],
+            theme::hairline(&palette),
+        );
     }
 
     fn page(&mut self, ui: &mut egui::Ui) {
@@ -1904,8 +2191,8 @@ impl DeepApp {
         let frame = egui::Frame::new()
             .fill(palette.surface)
             .stroke(egui::Stroke::new(1.0, palette.border))
-            .corner_radius(egui::CornerRadius::same(10))
-            .inner_margin(egui::Margin::same(18));
+            .corner_radius(egui::CornerRadius::same(14))
+            .inner_margin(egui::Margin::same(20));
         match dialog {
             Dialog::Confirm {
                 title,
@@ -1939,8 +2226,15 @@ impl DeepApp {
                             ui.label(egui::RichText::new(format!("• {line}")).color(palette.text));
                         }
                         ui.add_space(10.0);
-                        if typed_name.is_some() {
-                            ui.label(tr("Type the application name to confirm"));
+                        if let Some(target) = typed_name.as_deref() {
+                            // Permanent deletions ask for the word DELETE rather than for an
+                            // application name; the prompt has to say which one is expected.
+                            let prompt = if target.eq_ignore_ascii_case("DELETE") {
+                                tr("Type DELETE to confirm")
+                            } else {
+                                format!("{target}: {}", tr("Type the application name to confirm"))
+                            };
+                            ui.label(prompt);
                             let response = ui.add(
                                 egui::TextEdit::singleline(&mut self.typed_confirmation)
                                     .desired_width(f32::INFINITY),
@@ -1996,7 +2290,17 @@ impl DeepApp {
                 let mut confirmed = false;
                 let mut dry_run = false;
                 let mut cancelled = false;
-                let has_medium = plan.allowed().any(|i| i.confidence == Confidence::Medium);
+                let mode = plan.mode;
+                // The plan refuses Medium-confidence items until they are accepted, so
+                // they have to be looked up among all selected items - not among the
+                // allowed ones - for the review to offer that choice at all.
+                let has_medium = items.iter().any(|i| i.confidence == Confidence::Medium);
+                // Once accepted, the plan is rebuilt so that the review shows them as allowed.
+                let plan = if has_medium && self.medium_reviewed {
+                    self.cleanup.plan(&items, mode, true).plan
+                } else {
+                    (*plan).clone()
+                };
                 let threshold = self
                     .settings
                     .general
@@ -2030,13 +2334,14 @@ impl DeepApp {
                         );
                         ui.add_space(10.0);
                         let allowed = plan.allowed().count() > 0;
-                        let medium_ok = !has_medium || self.medium_reviewed;
                         let typed_ok = !typed_required
                             || self
                                 .typed_confirmation
                                 .trim()
                                 .eq_ignore_ascii_case(&typed_target);
-                        let can_proceed = allowed && medium_ok && typed_ok && !self.mutating();
+                        // Medium-confidence items do not block the rest: when they were not
+                        // accepted they are left out of the run (see `cleanup_selection`).
+                        let can_proceed = allowed && typed_ok && !self.mutating();
                         ui.horizontal(|ui| {
                             if ui
                                 .add_enabled(
@@ -2070,7 +2375,8 @@ impl DeepApp {
                     self.start_cleanup(items, CleanupMode::DryRun, app_name, true, origin);
                 } else if confirmed {
                     let accept_medium = self.medium_reviewed;
-                    self.start_cleanup(items, plan.mode, app_name, accept_medium, origin);
+                    let selection = cleanup_selection(&items, accept_medium);
+                    self.start_cleanup(selection, mode, app_name, accept_medium, origin);
                 }
             }
             Dialog::CleanupResult { report, session } => {
@@ -2122,30 +2428,48 @@ impl DeepApp {
         let mut y = 24.0;
         for toast in &self.toasts {
             let galley = ui_galley(ctx, &toast.message, palette.text);
-            let size = galley.size() + Vec2::new(28.0, 16.0);
+            let size = Vec2::new(galley.size().x + 64.0, galley.size().y + 18.0)
+                .max(Vec2::new(220.0, 40.0));
             let screen = ctx.viewport_rect();
             let rect = egui::Rect::from_min_size(
-                egui::pos2(screen.max.x - size.x - 20.0, screen.max.y - size.y - y),
+                egui::pos2(screen.max.x - size.x - 24.0, screen.max.y - size.y - y),
                 size,
             );
             let painter = ctx.layer_painter(egui::LayerId::new(
                 egui::Order::Foreground,
                 egui::Id::unique("toasts"),
             ));
-            painter.rect_filled(rect, egui::CornerRadius::same(8), palette.surface);
+            // Soft shadow, then the card: surface fill, hairline, accent bar and icon.
+            painter.rect_filled(
+                rect.translate(egui::Vec2::new(0.0, 3.0)),
+                egui::CornerRadius::same(12),
+                Color32::from_black_alpha(if palette.dark { 60 } else { 40 }),
+            );
+            painter.rect_filled(rect, egui::CornerRadius::same(10), palette.surface);
             painter.rect_stroke(
                 rect,
-                egui::CornerRadius::same(8),
-                egui::Stroke::new(1.0, toast.color),
+                egui::CornerRadius::same(10),
+                theme::hairline(&palette),
                 egui::StrokeKind::Middle,
             );
             painter.rect_filled(
-                egui::Rect::from_min_max(rect.min, egui::pos2(rect.min.x + 4.0, rect.max.y)),
+                egui::Rect::from_min_max(rect.min, egui::pos2(rect.min.x + 3.0, rect.max.y)),
                 egui::CornerRadius::same(2),
                 toast.color,
             );
-            painter.galley(rect.center() - galley.size() / 2.0, galley, palette.text);
-            y += size.y + 8.0;
+            painter.add(egui::Shape::Vec(toast.icon.shapes(
+                egui::Rect::from_center_size(
+                    egui::pos2(rect.left() + 18.0, rect.center().y),
+                    Vec2::splat(16.0),
+                ),
+                toast.color,
+            )));
+            painter.galley(
+                egui::pos2(rect.left() + 34.0, rect.center().y - galley.size().y / 2.0),
+                galley,
+                palette.text,
+            );
+            y += size.y + 10.0;
         }
     }
 
@@ -2242,6 +2566,52 @@ impl ScannerService {
     pub fn clone_for_job(&self) -> ScannerService {
         ScannerService::new(self.platform.clone(), self.settings.clone())
     }
+}
+
+/// A toolbar button with a leading vector icon inside the button itself.
+fn command_button(
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    icon: Icon,
+    label: &str,
+    enabled: bool,
+    primary: bool,
+) -> bool {
+    let text_color = if !enabled {
+        palette.text_dim
+    } else if primary {
+        Color32::WHITE
+    } else {
+        palette.text
+    };
+    let fill = if !enabled {
+        palette.surface_alt
+    } else if primary {
+        palette.accent
+    } else {
+        palette.surface_alt
+    };
+    let response = ui.add_enabled(
+        enabled,
+        egui::Button::new(egui::RichText::new(format!("    {}", tr(label))).color(text_color))
+            .fill(fill),
+    );
+    let icon_color = if !enabled {
+        palette.text_dim
+    } else if primary {
+        Color32::WHITE
+    } else {
+        palette.accent_text
+    };
+    icon.paint(
+        ui,
+        egui::Rect::from_center_size(
+            egui::pos2(response.rect.left() + 14.0, response.rect.center().y),
+            Vec2::splat(15.0),
+        ),
+        icon_color,
+    );
+    response.clicked()
 }
 
 fn ui_galley(ctx: &egui::Context, text: &str, color: Color32) -> std::sync::Arc<egui::Galley> {
@@ -2394,5 +2764,56 @@ impl eframe::App for DeepApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.frame(ui);
+    }
+}
+
+/// The items a cleanup runs on. Medium-confidence items take part only when the user
+/// accepted them explicitly in the review; otherwise they are left out and the rest of
+/// the selection proceeds. (The cleanup service refuses a selection that still contains
+/// Medium-confidence items without that acceptance, so they must be removed here rather
+/// than handed over and skipped.)
+pub(crate) fn cleanup_selection(items: &[ScanItem], accept_medium: bool) -> Vec<ScanItem> {
+    if accept_medium {
+        return items.to_vec();
+    }
+    items
+        .iter()
+        .filter(|item| item.confidence != Confidence::Medium)
+        .cloned()
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(name: &str, confidence: Confidence) -> ScanItem {
+        let mut item = ScanItem::new(ComponentKind::Directory, name, format!(r"C:\Apps\{name}"));
+        item.confidence = confidence;
+        item
+    }
+
+    #[test]
+    fn unaccepted_medium_items_are_left_out_of_the_cleanup() {
+        let items = vec![
+            item("High", Confidence::High),
+            item("Medium", Confidence::Medium),
+            item("Low", Confidence::Low),
+        ];
+        let names = |items: &[ScanItem]| -> Vec<String> {
+            items.iter().map(|item| item.name.clone()).collect()
+        };
+        let unaccepted = cleanup_selection(&items, false);
+        let accepted = cleanup_selection(&items, true);
+        assert_eq!(
+            names(&unaccepted),
+            ["High", "Low"],
+            "without the acceptance only the non-medium items run"
+        );
+        assert_eq!(
+            names(&accepted),
+            ["High", "Medium", "Low"],
+            "with the acceptance the whole selection runs"
+        );
     }
 }

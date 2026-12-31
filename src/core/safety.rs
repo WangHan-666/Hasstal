@@ -573,10 +573,7 @@ impl SafetyPolicy {
             }
         }
         if let Some(task) = &item.details.task {
-            if WINDOWS_TASK_FOLDERS
-                .iter()
-                .any(|folder| task.path.starts_with(folder))
-            {
+            if is_windows_task_folder(&task.path) {
                 check =
                     check.with_reason("Windows maintenance tasks are never modified".to_string());
             }
@@ -656,6 +653,18 @@ fn drive_roots() -> Vec<String> {
     (b'a'..=b'z')
         .map(|letter| format!("{}:/", letter as char))
         .collect()
+}
+
+/// Whether a scheduled task lives inside one of the Windows maintenance folders. Task
+/// paths are case-insensitive on Windows, so `\MICROSOFT\WINDOWS\...` is the same
+/// protected folder as `\Microsoft\Windows\...`; the comparison keeps a separator after
+/// the folder name so that `\Microsoft\WindowsNT\x` is not taken for `\Microsoft\Windows`.
+fn is_windows_task_folder(path: &str) -> bool {
+    let path = winpath::key(path);
+    let path = path.trim_end_matches('/');
+    WINDOWS_TASK_FOLDERS
+        .iter()
+        .any(|folder| path.starts_with(&format!("{}/", winpath::key(folder).trim_end_matches('/'))))
 }
 
 #[cfg(test)]
@@ -1093,6 +1102,22 @@ mod tests {
         assert!(
             !policy.check_component(&task).allowed,
             "Windows tasks are protected"
+        );
+        for odd_case in [
+            r"\MICROSOFT\WINDOWS\AutoFoo",
+            r"\microsoft\officE\Office ClickToRun",
+            r"\Microsoft\WindowsNT\Verification",
+        ] {
+            task.details.task.as_mut().unwrap().path = odd_case.to_string();
+            assert!(
+                !policy.check_component(&task).allowed,
+                "protected whatever the casing: {odd_case}"
+            );
+        }
+        task.details.task.as_mut().unwrap().path = r"\Microsoft\WindowsTools\Zoom".to_string();
+        assert!(
+            policy.check_component(&task).allowed,
+            "a sibling folder whose name merely starts with the protected name is not protected"
         );
     }
 }

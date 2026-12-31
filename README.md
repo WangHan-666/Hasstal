@@ -205,11 +205,14 @@ tools/icon-gen/       development tool that generates the icons (Rust, not shipp
 
 ### Continuous integration and release
 
-`.github/workflows/ci.yml` runs on every push and pull request on `windows-latest`:
-`cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features -- -D warnings`,
-`cargo check --all-targets`, `cargo test --all-targets` and
-`cargo build --release --target x86_64-pc-windows-msvc`; the executable is uploaded as the
-artifact `deep-uninstaller-windows-x64`. `.github/workflows/release.yml` runs on pushed
+`.github/workflows/ci.yml` runs on every push and pull request on `windows-latest` and
+`ubuntu-latest`: `cargo fmt --all -- --check`,
+`cargo clippy --all-targets --all-features -- -D warnings`, `cargo check --all-targets` and
+`cargo test --all-targets` (on Linux the tests use the in-memory providers, temporary
+directories and - for the cross-volume moves - `/dev/shm` as a second file system). On the
+Windows runner it also runs `cargo build --release --target x86_64-pc-windows-msvc` and
+uploads the executable as the artifact `deep-uninstaller-windows-x64`.
+`.github/workflows/release.yml` runs on pushed
 `v*` tags: it checks that the tag matches the crate version, builds, packages
 `deep-uninstaller-v<version>-windows-x64.exe` and a `.zip` (executable, README, LICENSE,
 CHANGELOG), writes `SHA256SUMS.txt` and publishes the GitHub release with the workflow's

@@ -617,7 +617,7 @@ pub mod cleanup {
     pub fn save_report(conn: &Connection, report: &CleanupReport) -> Result<()> {
         let tx = conn.unchecked_transaction().map_err(db)?;
         tx.execute(
-            "INSERT OR REPLACE INTO cleanup_sessions (id, app_name, mode, started_at, finished_at, cancelled, total_items, succeeded, failed, skipped, processed_bytes, backups, status, report)
+            "INSERT INTO cleanup_sessions (id, app_name, mode, started_at, finished_at, cancelled, total_items, succeeded, failed, skipped, processed_bytes, backups, status, report)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             params![
                 report.session_id,
@@ -730,11 +730,14 @@ pub mod cleanup {
 pub mod quarantine {
     use super::*;
 
+    /// Upsert: `INSERT OR REPLACE` would delete the existing row to replace it, and the
+    /// `ON DELETE CASCADE` of `quarantine_entries` would drop every entry of that
+    /// session - including the ones this call does not re-insert.
     pub fn sync_sessions(conn: &Connection, sessions: &[QuarantineSession]) -> Result<()> {
         let tx = conn.unchecked_transaction().map_err(db)?;
         for session in sessions {
             tx.execute(
-                "INSERT OR REPLACE INTO quarantine_sessions (id, created_at, app_name, mode, entry_count, restorable_count, total_size, status) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                "INSERT INTO quarantine_sessions (id, created_at, app_name, mode, entry_count, restorable_count, total_size, status) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT(id) DO UPDATE SET created_at=excluded.created_at, app_name=excluded.app_name, mode=excluded.mode, entry_count=excluded.entry_count, restorable_count=excluded.restorable_count, total_size=excluded.total_size, status=excluded.status",
                 params![session.id, session.created_at, session.app_name, "quarantine", session.entry_count as i64, session.restorable_count as i64, session.total_size as i64, session.status.label()],
             )
             .map_err(db)?;
@@ -1219,6 +1222,52 @@ mod tests {
             assert_eq!(stats.cleanup_count, 1);
             assert_eq!(stats.bytes_processed, 1234);
             assert!(stats.last_activity.is_some());
+            Ok(())
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn syncing_sessions_keeps_the_entries_of_other_sessions() {
+        use crate::models::quarantine::{QuarantineEntry, QuarantineEntryKind, QuarantineStatus};
+        let db = Database::open_in_memory().unwrap();
+        let session = |id: &str| QuarantineSession {
+            id: id.into(),
+            created_at: "2026-01-03T00:00:00Z".into(),
+            app_name: "Zoom".into(),
+            entry_count: 1,
+            restorable_count: 1,
+            total_size: 10,
+            status: OperationStatus::Success,
+        };
+        let entry = |id: &str, session: &str| QuarantineEntry {
+            id: id.into(),
+            session_id: session.into(),
+            kind: QuarantineEntryKind::File,
+            original_location: format!(r"C:\Apps\{id}"),
+            original_native: None,
+            stored_path: None,
+            size: 10,
+            created_at: "2026-01-03T00:00:00Z".into(),
+            status: QuarantineStatus::Quarantined,
+            restored_at: None,
+            registry_backup: None,
+            component_backup: None,
+        };
+        db.with(|conn| {
+            quarantine::sync_sessions(conn, &[session("a")])?;
+            quarantine::sync_entries(conn, &[entry("a1", "a")])?;
+            // A cleanup mirrors every session on disk but only its own entries.
+            quarantine::sync_sessions(conn, &[session("a"), session("b")])?;
+            quarantine::sync_entries(conn, &[entry("b1", "b")])?;
+            let left: i64 = conn
+                .query_row(
+                    "SELECT count(*) FROM quarantine_entries WHERE session_id = 'a'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(left, 1, "re-syncing a session must not drop its entries");
             Ok(())
         })
         .unwrap();

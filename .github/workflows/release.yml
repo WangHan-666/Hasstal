@@ -82,7 +82,7 @@ jobs:
             $hash = (Get-FileHash -Path "dist/$file" -Algorithm SHA256).Hash.ToLower()
             "$hash  $file"
           }
-          Set-Content -Path "dist/SHA256SUMS.txt" -Value $lines -Encoding ascii"
+          Set-Content -Path "dist/SHA256SUMS.txt" -Value $lines -Encoding ascii
           Get-Content "dist/SHA256SUMS.txt"
 
       - name: Extract the release notes for this version

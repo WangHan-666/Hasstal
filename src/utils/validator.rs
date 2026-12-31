@@ -46,6 +46,20 @@ pub fn validate_filesystem_path(path: &str) -> Result<(), String> {
     if path.trim() != path {
         return Err("path has leading or trailing whitespace".to_string());
     }
+    // Win32 silently strips trailing dots and spaces from every component and resolves
+    // `.` away, so `C:\Windows \System32 .\x` names `C:\Windows\System32\x` although no
+    // textual check (protected locations, containment) sees the system path in it.
+    for component in normalized.split('/') {
+        if component == "." {
+            return Err("path contains a reference to the current directory (.)".to_string());
+        }
+        if component.ends_with('.') || component.ends_with(' ') {
+            return Err(
+                "a path component ends with a dot or a space, which Windows strips silently"
+                    .to_string(),
+            );
+        }
+    }
     Ok(())
 }
 
@@ -82,12 +96,29 @@ pub fn validate_registry_path(root: RegRoot, path: &str) -> Result<(), String> {
     if !winpath::normalize(&trimmed).contains('/') {
         return Err("top-level registry keys can never be modified".to_string());
     }
+    // Outside the designated slots only vendor and product keys below `Software` are
+    // candidates. The scanner enumerates nothing else, and keys elsewhere in the hive
+    // (`Control Panel`, `Environment`, `Console`, ...) belong to the system, so they are
+    // refused here rather than trusted to a deny list.
+    if !is_below_software(&trimmed) {
+        return Err(
+            "only keys below Software\\ (or designated application slots) can be removed"
+                .to_string(),
+        );
+    }
     match forbidden_registry_prefix(root, &form) {
         Some(prefix) => Err(format!(
             "registry key \"{prefix}\" is a protected system location and cannot be modified"
         )),
         None => Ok(()),
     }
+}
+
+/// Whether the key path lies below the `Software` key of its hive (any casing).
+fn is_below_software(path: &str) -> bool {
+    winpath::normalize(path.trim_matches('\\'))
+        .to_lowercase()
+        .starts_with("software/")
 }
 
 /// Validate the components of a registry key path and return it without surrounding
@@ -343,6 +374,16 @@ mod tests {
         assert!(validate_filesystem_path(r"C:\App\x?y").is_err());
         assert!(validate_filesystem_path("C:\\").is_err(), "root refused");
         assert!(validate_filesystem_path(r"C:\App ").is_err());
+        assert!(
+            validate_filesystem_path(r"C:\Windows.\Temp").is_err(),
+            "a trailing dot is stripped by Windows and hides the system path"
+        );
+        assert!(validate_filesystem_path(r"C:\Windows \Temp").is_err());
+        assert!(validate_filesystem_path(r"C:\App\.\x").is_err());
+        assert!(
+            validate_filesystem_path(r"C:\App.v2\x.bin").is_ok(),
+            "dots inside a name are ordinary"
+        );
     }
 
     #[test]
@@ -431,6 +472,12 @@ mod tests {
             validate_registry_path(Hkcr, r"Anything\Here").is_err(),
             "HKCR is read-only"
         );
+        assert!(
+            validate_registry_path(Hkcu, r"Control Panel\Colors").is_err(),
+            "keys outside Software belong to the system, whatever their name"
+        );
+        assert!(validate_registry_path(Hkcu, r"Environment\Zoom").is_err());
+        assert!(validate_registry_path(Hkcu, r"software\Zoom").is_ok());
     }
 
     #[test]
