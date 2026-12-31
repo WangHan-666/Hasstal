@@ -426,14 +426,44 @@ pub fn delete_tree_no_follow(path: &Path) -> io::Result<()> {
 
 fn remove_link(path: &Path, metadata: &Metadata) -> io::Result<()> {
     #[cfg(not(windows))]
-    let _ = metadata;
+    {
+        let _ = metadata;
+        fs::remove_file(path)
+    }
     #[cfg(windows)]
     {
-        if metadata.is_dir() {
-            return fs::remove_dir(path);
+        // A readonly flag makes Windows refuse the deletion with "Access denied":
+        // clear it first (on the reparse point itself, never on its target).
+        // `set_readonly(false)` clears `FILE_ATTRIBUTE_READONLY` on Windows; it is
+        // a no-op only on Unix, where this branch does not compile anyway.
+        if metadata.permissions().readonly() {
+            #[allow(clippy::permissions_set_readonly_false)]
+            {
+                let mut permissions = metadata.permissions();
+                permissions.set_readonly(false);
+                let _ = fs::set_permissions(path, permissions);
+            }
+        }
+        // `DeleteFileW` is the documented way to delete a reparse point (junction or
+        // symlink): the link is removed and the target is never touched. Some systems
+        // refuse `RemoveDirectoryW` on reparse points with "Access denied", so it is
+        // only the fallback here.
+        if let Err(file_error) = fs::remove_file(path) {
+            if metadata.is_dir() {
+                match fs::remove_dir(path) {
+                    Ok(()) => Ok(()),
+                    Err(dir_error) => Err(std::io::Error::other(format!(
+                        "cannot delete the reparse point \"{}\": DeleteFile: {file_error}; RemoveDirectory: {dir_error}",
+                        path.display()
+                    ))),
+                }
+            } else {
+                Err(file_error)
+            }
+        } else {
+            Ok(())
         }
     }
-    fs::remove_file(path)
 }
 
 /// Redact a path for logs (keeps the raw path when no profile is known).
