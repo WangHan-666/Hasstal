@@ -8,7 +8,7 @@ use crate::models::scan_result::ScanTarget;
 
 use super::super::app::DeepApp;
 use super::super::components::{
-    badge, banner, card, choice, empty_state, kv, path_label, primary_button, Icon,
+    badge, banner, card, choice, empty_state, kv, path_label, primary_button, progress_strip, Icon,
 };
 use super::super::i18n::tr;
 use super::super::theme::{self, Palette};
@@ -26,15 +26,53 @@ pub fn show(app: &mut DeepApp, ui: &mut egui::Ui) {
             .map(|t| t.name.clone())
             .unwrap_or_default();
         let mut cancel = false;
+        // Only the steps that are switched on, so the counter matches this scan.
+        let options = &app.settings.scanner;
+        let steps: Vec<ScanPhase> = [
+            (ScanPhase::Preparing, true),
+            (ScanPhase::Filesystem, options.scan_filesystem),
+            (ScanPhase::Shortcuts, options.scan_shortcuts),
+            (ScanPhase::Registry, options.scan_registry),
+            (ScanPhase::Services, options.scan_services),
+            (ScanPhase::ScheduledTasks, options.scan_scheduled_tasks),
+            (ScanPhase::Startup, options.scan_startup),
+            (ScanPhase::Finalizing, true),
+        ]
+        .into_iter()
+        .filter(|(step, enabled)| *enabled || *step == phase)
+        .map(|(step, _)| step)
+        .collect();
+        let current = steps.iter().position(|step| *step == phase).unwrap_or(0);
         card(ui, &palette, &tr("Scanning"), |ui| {
             ui.horizontal(|ui| {
                 ui.spinner();
-                ui.label(format!("{} {}", tr("Scanning"), name));
-                badge(ui, &tr(phase.label()), palette.info, palette.info);
+                ui.label(RichText::new(format!("{} {}", tr("Scanning"), name)).strong());
                 if ui.button(tr("Cancel scan")).clicked() {
                     cancel = true;
                 }
             });
+            ui.add_space(6.0);
+            progress_strip(ui, (current + 1) as f32 / steps.len() as f32, palette.accent);
+            ui.label(format!(
+                "{} {}/{}: {}",
+                tr("Step"),
+                current + 1,
+                steps.len(),
+                tr(phase.label())
+            ));
+            ui.add_space(6.0);
+            for (index, step) in steps.iter().enumerate() {
+                let label = tr(step.label());
+                let line = if index < current {
+                    RichText::new(format!("✔ {label}")).color(palette.accent)
+                } else if index == current {
+                    RichText::new(format!("> {label}")).strong()
+                } else {
+                    RichText::new(format!("   {label}")).color(palette.text_dim)
+                };
+                ui.label(line);
+            }
+            ui.add_space(6.0);
             ui.label(
                 RichText::new(tr("A scan only reads. You can keep working; cancelling stops at the next safe point."))
                     .size(theme::FONT_SMALL)

@@ -29,38 +29,38 @@ pub struct Palette {
 impl Palette {
     pub fn dark() -> Self {
         Palette {
-            background: Color32::from_rgb(0x13, 0x12, 0x1b),
-            surface: Color32::from_rgb(0x1c, 0x1a, 0x28),
-            surface_alt: Color32::from_rgb(0x28, 0x25, 0x39),
-            border: Color32::from_rgb(0x37, 0x33, 0x4d),
-            text: Color32::from_rgb(0xf2, 0xf0, 0xfb),
-            text_dim: Color32::from_rgb(0xa5, 0xa1, 0xbd),
-            accent: Color32::from_rgb(0x7c, 0x62, 0xf5),
-            accent_hover: Color32::from_rgb(0x95, 0x80, 0xff),
-            accent_text: Color32::from_rgb(0xbe, 0xb0, 0xff),
-            success: Color32::from_rgb(0x3e, 0xcf, 0x8e),
-            warning: Color32::from_rgb(0xfb, 0xbf, 0x24),
-            danger: Color32::from_rgb(0xf8, 0x71, 0x71),
-            info: Color32::from_rgb(0x95, 0x80, 0xff),
+            background: Color32::from_rgb(0x20, 0x20, 0x20),
+            surface: Color32::from_rgb(0x2b, 0x2b, 0x2b),
+            surface_alt: Color32::from_rgb(0x35, 0x35, 0x35),
+            border: Color32::from_rgb(0x45, 0x45, 0x45),
+            text: Color32::from_rgb(0xf2, 0xf2, 0xf2),
+            text_dim: Color32::from_rgb(0xab, 0xab, 0xab),
+            accent: Color32::from_rgb(0x0f, 0x6c, 0xbd),
+            accent_hover: Color32::from_rgb(0x28, 0x86, 0xde),
+            accent_text: Color32::from_rgb(0x6c, 0xb8, 0xf6),
+            success: Color32::from_rgb(0x6c, 0xcb, 0x5f),
+            warning: Color32::from_rgb(0xf2, 0xc6, 0x61),
+            danger: Color32::from_rgb(0xff, 0x8a, 0x80),
+            info: Color32::from_rgb(0x6c, 0xb8, 0xf6),
             dark: true,
         }
     }
 
     pub fn light() -> Self {
         Palette {
-            background: Color32::from_rgb(0xf3, 0xf2, 0xf9),
-            surface: Color32::WHITE,
-            surface_alt: Color32::from_rgb(0xeb, 0xe9, 0xf6),
-            border: Color32::from_rgb(0xdc, 0xd8, 0xec),
-            text: Color32::from_rgb(0x1a, 0x17, 0x30),
-            text_dim: Color32::from_rgb(0x61, 0x5d, 0x7a),
-            accent: Color32::from_rgb(0x63, 0x44, 0xe0),
-            accent_hover: Color32::from_rgb(0x52, 0x34, 0xc4),
-            accent_text: Color32::from_rgb(0x52, 0x34, 0xc4),
-            success: Color32::from_rgb(0x0e, 0x9f, 0x6e),
-            warning: Color32::from_rgb(0xb4, 0x53, 0x09),
-            danger: Color32::from_rgb(0xdc, 0x26, 0x26),
-            info: Color32::from_rgb(0x63, 0x44, 0xe0),
+            background: Color32::from_rgb(0xf3, 0xf3, 0xf3),
+            surface: Color32::from_rgb(0xff, 0xff, 0xff),
+            surface_alt: Color32::from_rgb(0xe9, 0xe9, 0xe9),
+            border: Color32::from_rgb(0xd1, 0xd1, 0xd1),
+            text: Color32::from_rgb(0x1a, 0x1a, 0x1a),
+            text_dim: Color32::from_rgb(0x5c, 0x5c, 0x5c),
+            accent: Color32::from_rgb(0x0f, 0x6c, 0xbd),
+            accent_hover: Color32::from_rgb(0x0c, 0x59, 0x99),
+            accent_text: Color32::from_rgb(0x0c, 0x59, 0x99),
+            success: Color32::from_rgb(0x0f, 0x7b, 0x3f),
+            warning: Color32::from_rgb(0x8a, 0x53, 0x00),
+            danger: Color32::from_rgb(0xc4, 0x2b, 0x1c),
+            info: Color32::from_rgb(0x0c, 0x59, 0x99),
             dark: false,
         }
     }
@@ -151,10 +151,10 @@ fn visuals(dark: bool) -> egui::Visuals {
     visuals.panel_fill = p.background;
     visuals.window_fill = p.surface;
     visuals.window_stroke = hairline(&p);
-    visuals.window_corner_radius = CornerRadius::same(14);
+    visuals.window_corner_radius = CornerRadius::same(8);
     visuals.faint_bg_color = p.surface_alt;
     visuals.extreme_bg_color = if dark {
-        Color32::from_rgb(0x0b, 0x0d, 0x10)
+        Color32::from_rgb(0x1a, 0x1a, 0x1a)
     } else {
         Color32::WHITE
     };
@@ -171,7 +171,7 @@ fn visuals(dark: bool) -> egui::Visuals {
         &mut widgets.hovered,
         &mut widgets.active,
     ] {
-        set.corner_radius = CornerRadius::same(10);
+        set.corner_radius = CornerRadius::same(4);
         set.fg_stroke = Stroke::new(1.0, p.text);
         set.bg_stroke = Stroke::NONE;
     }
@@ -187,14 +187,14 @@ fn visuals(dark: bool) -> egui::Visuals {
     widgets.noninteractive.bg_stroke = hairline(&p);
     widgets.noninteractive.fg_stroke = Stroke::new(1.0, p.text_dim);
     widgets.noninteractive.weak_bg_fill = p.surface;
-    widgets.noninteractive.corner_radius = CornerRadius::same(10);
+    widgets.noninteractive.corner_radius = CornerRadius::same(4);
     visuals
 }
 
 fn spacing() -> egui::style::Spacing {
     egui::style::Spacing {
         item_spacing: ITEM_SPACING,
-        button_padding: Vec2::new(16.0, 8.0),
+        button_padding: Vec2::new(12.0, 6.0),
         indent: 20.0,
         interact_size: Vec2::new(32.0, 26.0),
         text_edit_width: 280.0,

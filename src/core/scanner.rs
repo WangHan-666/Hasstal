@@ -398,6 +398,12 @@ impl Scanner {
         let read = match std::fs::read_dir(dir) {
             Ok(read) => read,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+            // Windows locks some system folders even for administrators:
+            // skip them quietly instead of reporting a scan error.
+            Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                tracing::debug!("skipped protected folder: {error}");
+                return;
+            }
             Err(error) => {
                 ctx.root_error(&dir.to_string_lossy(), error);
                 return;
@@ -546,6 +552,12 @@ impl Scanner {
                 let read = match std::fs::read_dir(&dir) {
                     Ok(read) => read,
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                    // Windows locks some system folders even for administrators:
+                    // skip them quietly instead of reporting a scan error.
+                    Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+                        tracing::debug!("skipped protected folder: {error}");
+                        continue;
+                    }
                     Err(error) => {
                         ctx.root_error(&dir.to_string_lossy(), error);
                         continue;

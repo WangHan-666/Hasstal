@@ -304,7 +304,7 @@ pub fn badge(ui: &mut egui::Ui, text: &str, color: Color32, text_color: Color32)
     let size = galley.size() + Vec2::new(14.0, 6.0);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
     let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(10), color.gamma_multiply(0.16));
+    painter.rect_filled(rect, CornerRadius::same(4), color.gamma_multiply(0.16));
     painter.galley(rect.center() - galley.size() / 2.0, galley, text_color);
     response
 }
@@ -328,7 +328,7 @@ pub fn card<R>(
     let frame = egui::Frame::new()
         .fill(palette.surface)
         .stroke(super::theme::hairline(palette))
-        .corner_radius(CornerRadius::same(12))
+        .corner_radius(CornerRadius::same(6))
         .inner_margin(egui::Margin::same(16));
     frame
         .show(ui, |ui| {
@@ -351,7 +351,7 @@ pub fn metric(ui: &mut egui::Ui, palette: &Palette, value: &str, caption: &str) 
     let frame = egui::Frame::new()
         .fill(palette.surface)
         .stroke(super::theme::hairline(palette))
-        .corner_radius(CornerRadius::same(12))
+        .corner_radius(CornerRadius::same(6))
         .inner_margin(egui::Margin::symmetric(18, 14));
     frame.show(ui, |ui| {
         ui.set_min_height(64.0);
@@ -375,7 +375,7 @@ pub fn metric(ui: &mut egui::Ui, palette: &Palette, value: &str, caption: &str) 
 pub fn search_field(ui: &mut egui::Ui, text: &mut String, palette: &Palette) -> egui::Response {
     let frame = egui::Frame::new()
         .fill(palette.surface_alt)
-        .corner_radius(CornerRadius::same(10))
+        .corner_radius(CornerRadius::same(4))
         .inner_margin(egui::Margin::symmetric(10, 4));
     let response = frame.show(ui, |ui| {
         ui.horizontal(|ui| {
@@ -456,7 +456,7 @@ pub fn banner(ui: &mut egui::Ui, palette: &Palette, kind: Icon, color: Color32, 
     let frame = egui::Frame::new()
         .fill(color.gamma_multiply(0.12))
         .stroke(Stroke::new(1.0, color.gamma_multiply(0.3)))
-        .corner_radius(CornerRadius::same(10))
+        .corner_radius(CornerRadius::same(4))
         .inner_margin(egui::Margin::symmetric(14, 10));
     frame.show(ui, |ui| {
         ui.horizontal(|ui| {
@@ -571,7 +571,10 @@ pub fn status_badge(
 
 /// Primary button with a coloured fill.
 pub fn primary_button(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Response {
-    ui.add(egui::Button::new(egui::RichText::new(tr(text)).strong()).fill(color))
+    // Black or white text, whichever reads better on the fill.
+    let luma = (299 * color.r() as u32 + 587 * color.g() as u32 + 114 * color.b() as u32) / 1000;
+    let ink = if luma > 140 { Color32::BLACK } else { Color32::WHITE };
+    ui.add(egui::Button::new(egui::RichText::new(tr(text)).strong().color(ink)).fill(color))
 }
 
 /// Drop-down over `(value, label)` options; unknown current values are shown by their label

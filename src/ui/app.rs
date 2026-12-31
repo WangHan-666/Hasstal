@@ -155,14 +155,10 @@ pub struct Toast {
 }
 
 /// Tabs shown directly in the toolbar; the other pages live under "More".
-const TABS: &[Page] = &[
-    Page::Installed,
-    Page::Leftovers,
-    Page::Quarantine,
-    Page::History,
-    Page::Settings,
-];
+const TABS: &[Page] = &[Page::Installed, Page::Quarantine, Page::Settings];
 const MORE: &[Page] = &[
+    Page::Leftovers,
+    Page::History,
     Page::Dashboard,
     Page::DeepUninstaller,
     Page::Components,
@@ -239,6 +235,8 @@ pub struct DeepState {
     pub restore_point: bool,
     /// Uninstall window: 0 closed, 1 overview, 2 running, 3 registry, 4 files.
     pub step: u8,
+    /// The yes/no question before deleting is showing.
+    pub ask: bool,
     /// Leftover scan mode: 0 safe, 1 moderate, 2 advanced.
     pub scan_mode: usize,
 }
@@ -372,6 +370,7 @@ impl DeepState {
             cleanup_progress: None,
             restore_point: true,
             step: 0,
+            ask: false,
             scan_mode: 1,
             last_report: None,
         }
@@ -1481,6 +1480,7 @@ impl DeepApp {
                     }
                     self.deep.job_scan = None;
                     self.deep.progress = None;
+                    self.deep.step = if removed && count > 0 { 3 } else { 0 };
                     self.load_history();
                     self.toast(format!("Leftover scan finished: {count} candidates."));
                 }
@@ -1604,10 +1604,13 @@ impl DeepApp {
                 } else {
                     self.toast_warn(format!("Cleanup finished with {failed} failures."));
                 }
-                self.dialog = Some(Dialog::CleanupResult {
-                    report,
-                    session: session.clone(),
-                });
+                let wizard = origin.is_deep() && self.deep.step >= 3;
+                if !wizard || failed > 0 {
+                    self.dialog = Some(Dialog::CleanupResult {
+                        report,
+                        session: session.clone(),
+                    });
+                }
                 match origin {
                     CleanupOrigin::Deep => {
                         if let Some(report) = self
@@ -1623,6 +1626,16 @@ impl DeepApp {
                             });
                         }
                         self.deep.last_report = Some(outcome.report);
+                        self.deep.selected = self
+                            .deep
+                            .outcome
+                            .as_ref()
+                            .and_then(|o| o.leftovers.as_ref())
+                            .map(recommended_ids)
+                            .unwrap_or_default();
+                        if self.deep.step >= 3 {
+                            self.deep.step = if self.deep.step == 3 { 4 } else { 0 };
+                        }
                     }
                     CleanupOrigin::Leftovers => {
                         self.scan.last_report = Some(outcome.report);
@@ -2127,6 +2140,10 @@ impl DeepApp {
             self.deep.step = 4;
             return;
         }
+        if step == 4 && items.is_empty() {
+            self.deep.step = 0;
+            return;
+        }
         let (mut start, mut delete, mut next, mut close) = (false, false, false, false);
         egui::Window::new(format!("{} - {}", tr("Uninstall"), app.name))
             .id(egui::Id::unique("uninstall-wizard"))
@@ -2173,14 +2190,26 @@ impl DeepApp {
                     } else {
                         "File leftovers"
                     }));
+                    ui.label(format!("{} {}", items.len(), tr("items")));
+                    let recommended = self
+                        .deep
+                        .outcome
+                        .as_ref()
+                        .and_then(|o| o.leftovers.as_ref())
+                        .map(recommended_ids)
+                        .unwrap_or_default();
                     egui::ScrollArea::vertical()
                         .max_height(340.0)
+                        .auto_shrink([false, true])
                         .show(ui, |ui| {
                             for item in &items {
                                 let mut checked = self.deep.selected.contains(&item.id);
-                                let color = palette.confidence(item.confidence);
-                                let text = egui::RichText::new(&item.location).color(color);
+                                let mut text = item.location.clone();
+                                if !recommended.contains(&item.id) {
+                                    text = format!("{text}  ({})", tr("check first"));
+                                }
                                 if ui.checkbox(&mut checked, text).changed() {
+                                    self.deep.ask = false;
                                     if checked {
                                         self.deep.selected.insert(item.id.clone());
                                     } else {
@@ -2189,27 +2218,52 @@ impl DeepApp {
                                 }
                             }
                         });
-                    ui.label(
-                        egui::RichText::new(tr(
-                            "Green is high confidence. Check the others first.",
-                        ))
-                        .size(theme::FONT_SMALL)
-                        .color(palette.text_dim),
-                    );
-                    ui.horizontal(|ui| {
-                        if ui.button(tr("Select all")).clicked() {
-                            self.deep
-                                .selected
-                                .extend(items.iter().map(|item| item.id.clone()));
+                    ui.separator();
+                    let count = items
+                        .iter()
+                        .filter(|i| self.deep.selected.contains(&i.id))
+                        .count();
+                    if self.mutating() {
+                        ui.spinner();
+                    } else if self.deep.ask {
+                        ui.strong(
+                            tr("Delete {n} items? They can be restored from the quarantine.")
+                                .replace("{n}", &count.to_string()),
+                        );
+                        if items.iter().any(|i| {
+                            self.deep.selected.contains(&i.id) && !recommended.contains(&i.id)
+                        }) {
+                            ui.colored_label(
+                                palette.warning,
+                                tr("Items marked \"check first\" may belong to another program or hold your data."),
+                            );
                         }
-                        let ready = self.settings.cleanup.quarantine_enabled
-                            && !self.mutating()
-                            && items.iter().any(|i| self.deep.selected.contains(&i.id));
-                        let button = egui::Button::new(tr("Delete")).fill(palette.danger);
-                        delete = ui.add_enabled(ready, button).clicked();
-                        let label = if registry { "Next" } else { "Finish" };
-                        next = ui.button(tr(label)).clicked();
-                    });
+                        ui.horizontal(|ui| {
+                            let button = egui::Button::new(tr("Yes")).fill(palette.danger);
+                            delete = ui.add(button).clicked();
+                            if ui.button(tr("No")).clicked() {
+                                self.deep.ask = false;
+                            }
+                        });
+                    } else {
+                        ui.horizontal(|ui| {
+                            if ui.button(tr("Select all")).clicked() {
+                                self.deep
+                                    .selected
+                                    .extend(items.iter().map(|item| item.id.clone()));
+                            }
+                            if ui.button(tr("Deselect all")).clicked() {
+                                self.deep.selected.clear();
+                            }
+                            let ready = count > 0 && self.settings.cleanup.quarantine_enabled;
+                            let button = egui::Button::new(tr("Delete")).fill(palette.danger);
+                            if ui.add_enabled(ready, button).clicked() {
+                                self.deep.ask = true;
+                            }
+                            let label = if registry { "Next" } else { "Finish" };
+                            next = ui.button(tr(label)).clicked();
+                        });
+                    }
                 }
             });
         if start {
@@ -2229,7 +2283,17 @@ impl DeepApp {
                 .filter(|item| self.deep.selected.contains(&item.id))
                 .collect();
             let name = app.name.clone();
-            self.prepare_cleanup(chosen, CleanupMode::Quarantine, name, CleanupOrigin::Deep);
+            self.deep.ask = false;
+            self.start_cleanup(
+                chosen,
+                CleanupMode::Quarantine,
+                name,
+                true,
+                CleanupOrigin::Deep,
+            );
+        }
+        if next || close {
+            self.deep.ask = false;
         }
         if next {
             self.deep.step = if registry { 4 } else { 0 };
@@ -2248,7 +2312,7 @@ impl DeepApp {
         let frame = egui::Frame::new()
             .fill(palette.surface)
             .stroke(egui::Stroke::new(1.0, palette.border))
-            .corner_radius(egui::CornerRadius::same(14))
+            .corner_radius(egui::CornerRadius::same(8))
             .inner_margin(egui::Margin::same(20));
         match dialog {
             Dialog::Confirm {
@@ -2485,13 +2549,13 @@ impl DeepApp {
             // Soft shadow, then the card: surface fill, hairline, accent bar and icon.
             painter.rect_filled(
                 rect.translate(egui::Vec2::new(0.0, 3.0)),
-                egui::CornerRadius::same(12),
+                egui::CornerRadius::same(6),
                 Color32::from_black_alpha(if palette.dark { 60 } else { 40 }),
             );
-            painter.rect_filled(rect, egui::CornerRadius::same(10), palette.surface);
+            painter.rect_filled(rect, egui::CornerRadius::same(4), palette.surface);
             painter.rect_stroke(
                 rect,
-                egui::CornerRadius::same(10),
+                egui::CornerRadius::same(4),
                 theme::hairline(&palette),
                 egui::StrokeKind::Middle,
             );

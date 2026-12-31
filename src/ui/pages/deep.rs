@@ -8,13 +8,10 @@ use crate::models::history::UninstallRecord;
 use crate::services::uninstall_service::{UninstallOutcome, UninstallProgress, UninstallService};
 use crate::utils::format::{human_duration, human_duration_ms};
 
-use super::super::app::{CleanupOrigin, DeepApp, Page};
-use super::super::components::{
-    badge, banner, card, choice, kv, section_title, status_color, Icon,
-};
+use super::super::app::{DeepApp, Page};
+use super::super::components::{badge, banner, card, choice, kv, status_color, Icon};
 use super::super::i18n::tr;
 use super::super::theme::{self, Palette};
-use super::cleanup;
 
 pub(crate) fn phase_text(progress: Option<&UninstallProgress>) -> String {
     match progress {
@@ -107,29 +104,12 @@ pub fn show(app: &mut DeepApp, ui: &mut egui::Ui) {
             app.open_folder(&dir);
         }
 
-        // Step 3: leftovers.
+        // Leftovers are handled in the uninstall window; the page only reopens it.
         let report = outcome.leftovers.take();
-        if let Some(report) = &report {
-            section_title(ui, &palette, &tr("Leftovers found after the uninstall"));
-            if !outcome.removed() {
-                banner(
-                    ui,
-                    &palette,
-                    Icon::Warning,
-                    palette.warning,
-                    &tr("The program is still installed, so nothing is selected. Delete these files only if you are sure."),
-                );
-            }
-            if let Some(progress) = app.deep.cleanup_progress.clone() {
-                if cleanup::cleanup_progress(ui, &palette, progress) {
-                    app.cancel_cleanup(CleanupOrigin::Deep);
-                }
-            }
-            cleanup::leftovers_browser(app, ui, CleanupOrigin::Deep, report);
-            if let Some(last) = app.deep.last_report.take() {
-                cleanup::last_report(ui, &palette, &last);
-                app.deep.last_report = Some(last);
-            }
+        if report.as_ref().is_some_and(|r| !r.items.is_empty())
+            && ui.button(tr("Show leftovers")).clicked()
+        {
+            app.deep.step = 3;
         }
         outcome.leftovers = report;
     }

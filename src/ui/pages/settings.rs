@@ -77,196 +77,200 @@ pub fn show(app: &mut DeepApp, ui: &mut egui::Ui) {
     });
     ui.add_space(10.0);
 
-    card(ui, &palette, "Confirmations", |ui| {
-        setting_row(
-            ui,
-            &palette,
-            "Confirm before cleanup",
-            "Every cleanup is reviewed item by item and confirmed. This safeguard is fixed and cannot be switched off.",
-            |ui| {
-                ui.add_enabled(false, egui::Checkbox::new(&mut always_on, tr("Always on")));
-            },
-        );
-        ui.add_space(4.0);
-        setting_row(
-            ui,
-            &palette,
-            "Type the name for large cleanups",
-            "Cleanups above the threshold need the application name typed in before they start.",
-            |ui| {
-                ui.checkbox(
-                    &mut draft.general.confirm_large_cleanups_by_name,
-                    tr("Enabled"),
-                );
-            },
-        );
-        ui.add_space(4.0);
-        setting_row(
-            ui,
-            &palette,
-            "Threshold (MB)",
-            "Amount of data that triggers the typed confirmation.",
-            |ui| {
-                ui.add_enabled(
-                    draft.general.confirm_large_cleanups_by_name,
-                    egui::DragValue::new(&mut draft.general.large_cleanup_threshold_mb)
-                        .range(1..=1_000_000)
-                        .speed(0.5),
-                );
-            },
-        );
-    });
-    ui.add_space(10.0);
-
-    card(ui, &palette, "Quarantine and cleanup", |ui| {
-        setting_row(
-            ui,
-            &palette,
-            "Use quarantine",
-            "Files and folders are moved to the quarantine instead of being deleted. Without it only permanent deletion is offered and medium-confidence items are never processed.",
-            |ui| {
-                ui.checkbox(&mut draft.cleanup.quarantine_enabled, tr("Enabled"));
-            },
-        );
-        ui.add_space(4.0);
-        setting_row(
-            ui,
-            &palette,
-            "Quarantine folder",
-            "Must be on the system drive so that moves stay on one volume. Leave empty for the default folder below the application data.",
-            |ui| {
-                ui.add(egui::TextEdit::singleline(&mut quarantine_dir).desired_width(320.0).hint_text(tr("Default")));
-            },
-        );
-        ui.add_space(4.0);
-        setting_row(
-            ui,
-            &palette,
-            "Start in dry-run mode",
-            "The cleanup controls start in dry-run mode (nothing is moved or deleted); the mode can be changed every time.",
-            |ui| {
-                ui.checkbox(&mut draft.cleanup.dry_run_default, tr("Enabled"));
-            },
-        );
-        ui.add_space(4.0);
-        setting_row(
-            ui,
-            &palette,
-            "Quarantine size warning (MB)",
-            "A warning is shown when the quarantine grows beyond this size (0 = never).",
-            |ui| {
-                ui.add(
-                    egui::DragValue::new(&mut draft.cleanup.quarantine_size_warning_mb)
-                        .range(0..=1_000_000)
-                        .speed(0.5),
-                );
-            },
-        );
-    });
-    ui.add_space(10.0);
-
-    card(ui, &palette, "Scanning", |ui| {
-        cleanup::scanner_fields(ui, &mut draft.scanner);
-        ui.label(
-            RichText::new(tr("Deep and slow scans find more but take longer. Temp folders and the user profile are only matched by name and need extra care."))
-                .size(theme::FONT_SMALL)
-                .color(palette.text_dim),
-        );
-    });
-    ui.add_space(10.0);
-
-    card(ui, &palette, "Timeouts and logs", |ui| {
-        setting_row(ui, &palette, "Uninstaller timeout (seconds)", "An uninstaller that runs longer is left running and the attempt is recorded as failed.", |ui| {
-            ui.add(egui::DragValue::new(&mut draft.advanced.uninstall_timeout_secs).range(60..=14_400).speed(0.5));
-        });
-        ui.add_space(4.0);
-        setting_row(
-            ui,
-            &palette,
-            "Log level",
-            "Applies after the next start.",
-            |ui| {
-                choice(
-                    ui,
-                    "settings-log-level",
-                    &mut draft.advanced.log_level,
-                    ["error", "warn", "info", "debug", "trace"]
-                        .iter()
-                        .map(|level| (level.to_string(), level.to_string()))
-                        .collect(),
-                    "info",
-                );
-            },
-        );
-        ui.add_space(4.0);
-        setting_row(
-            ui,
-            &palette,
-            "Log retention (days)",
-            "Rotated log files older than this are removed at the next start (0 = keep all).",
-            |ui| {
-                ui.add(
-                    egui::DragValue::new(&mut draft.advanced.log_retention_days)
-                        .range(0..=3_650)
-                        .speed(0.2),
-                );
-            },
-        );
-    });
-    ui.add_space(10.0);
-
-    let data_dir = app.platform.data_dir.to_string_lossy().to_string();
-    let log_dir = app.platform.log_dir.to_string_lossy().to_string();
-    let quarantine_root = app.quarantine.root().to_string_lossy().to_string();
-    let database = app.platform.database.clone();
-    let db_size = database.size_bytes();
-    let schema = database.schema_version();
-    let recovered = database.recovered();
-    let db_path = database.path().display().to_string();
-    card(ui, &palette, "Data", |ui| {
-        egui::Grid::new("data-paths")
-            .num_columns(2)
-            .spacing([16.0, 4.0])
-            .show(ui, |ui| {
-                kv(ui, &palette, "Data folder", &data_dir);
-                kv(ui, &palette, "Log folder", &log_dir);
-                kv(ui, &palette, "Quarantine folder", &quarantine_root);
-                kv(ui, &palette, "History database", &db_path);
-                kv(
-                    ui,
-                    &palette,
-                    "Database size",
-                    crate::utils::format::human_size(db_size),
-                );
-                kv(ui, &palette, "Schema version", schema.to_string());
-            });
-        if recovered {
+    egui::CollapsingHeader::new(tr("Advanced settings"))
+        .id_salt("settings-advanced")
+        .show(ui, |ui| {
+        card(ui, &palette, "Confirmations", |ui| {
+            setting_row(
+                ui,
+                &palette,
+                "Confirm before cleanup",
+                "Every cleanup is reviewed item by item and confirmed. This safeguard is fixed and cannot be switched off.",
+                |ui| {
+                    ui.add_enabled(false, egui::Checkbox::new(&mut always_on, tr("Always on")));
+                },
+            );
             ui.add_space(4.0);
-            ui.label(RichText::new(tr("The database was damaged and has been recreated; the damaged file was kept next to it.")).size(theme::FONT_SMALL).color(palette.warning));
-        }
-        ui.horizontal(|ui| {
-            if ui.button(tr("Open data folder")).clicked() {
-                open_data = true;
+            setting_row(
+                ui,
+                &palette,
+                "Type the name for large cleanups",
+                "Cleanups above the threshold need the application name typed in before they start.",
+                |ui| {
+                    ui.checkbox(
+                        &mut draft.general.confirm_large_cleanups_by_name,
+                        tr("Enabled"),
+                    );
+                },
+            );
+            ui.add_space(4.0);
+            setting_row(
+                ui,
+                &palette,
+                "Threshold (MB)",
+                "Amount of data that triggers the typed confirmation.",
+                |ui| {
+                    ui.add_enabled(
+                        draft.general.confirm_large_cleanups_by_name,
+                        egui::DragValue::new(&mut draft.general.large_cleanup_threshold_mb)
+                            .range(1..=1_000_000)
+                            .speed(0.5),
+                    );
+                },
+            );
+        });
+        ui.add_space(10.0);
+
+        card(ui, &palette, "Quarantine and cleanup", |ui| {
+            setting_row(
+                ui,
+                &palette,
+                "Use quarantine",
+                "Files and folders are moved to the quarantine instead of being deleted. Without it only permanent deletion is offered and medium-confidence items are never processed.",
+                |ui| {
+                    ui.checkbox(&mut draft.cleanup.quarantine_enabled, tr("Enabled"));
+                },
+            );
+            ui.add_space(4.0);
+            setting_row(
+                ui,
+                &palette,
+                "Quarantine folder",
+                "Must be on the system drive so that moves stay on one volume. Leave empty for the default folder below the application data.",
+                |ui| {
+                    ui.add(egui::TextEdit::singleline(&mut quarantine_dir).desired_width(320.0).hint_text(tr("Default")));
+                },
+            );
+            ui.add_space(4.0);
+            setting_row(
+                ui,
+                &palette,
+                "Start in dry-run mode",
+                "The cleanup controls start in dry-run mode (nothing is moved or deleted); the mode can be changed every time.",
+                |ui| {
+                    ui.checkbox(&mut draft.cleanup.dry_run_default, tr("Enabled"));
+                },
+            );
+            ui.add_space(4.0);
+            setting_row(
+                ui,
+                &palette,
+                "Quarantine size warning (MB)",
+                "A warning is shown when the quarantine grows beyond this size (0 = never).",
+                |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut draft.cleanup.quarantine_size_warning_mb)
+                            .range(0..=1_000_000)
+                            .speed(0.5),
+                    );
+                },
+            );
+        });
+        ui.add_space(10.0);
+
+        card(ui, &palette, "Scanning", |ui| {
+            cleanup::scanner_fields(ui, &mut draft.scanner);
+            ui.label(
+                RichText::new(tr("Deep and slow scans find more but take longer. Temp folders and the user profile are only matched by name and need extra care."))
+                    .size(theme::FONT_SMALL)
+                    .color(palette.text_dim),
+            );
+        });
+        ui.add_space(10.0);
+
+        card(ui, &palette, "Timeouts and logs", |ui| {
+            setting_row(ui, &palette, "Uninstaller timeout (seconds)", "An uninstaller that runs longer is left running and the attempt is recorded as failed.", |ui| {
+                ui.add(egui::DragValue::new(&mut draft.advanced.uninstall_timeout_secs).range(60..=14_400).speed(0.5));
+            });
+            ui.add_space(4.0);
+            setting_row(
+                ui,
+                &palette,
+                "Log level",
+                "Applies after the next start.",
+                |ui| {
+                    choice(
+                        ui,
+                        "settings-log-level",
+                        &mut draft.advanced.log_level,
+                        ["error", "warn", "info", "debug", "trace"]
+                            .iter()
+                            .map(|level| (level.to_string(), level.to_string()))
+                            .collect(),
+                        "info",
+                    );
+                },
+            );
+            ui.add_space(4.0);
+            setting_row(
+                ui,
+                &palette,
+                "Log retention (days)",
+                "Rotated log files older than this are removed at the next start (0 = keep all).",
+                |ui| {
+                    ui.add(
+                        egui::DragValue::new(&mut draft.advanced.log_retention_days)
+                            .range(0..=3_650)
+                            .speed(0.2),
+                    );
+                },
+            );
+        });
+        ui.add_space(10.0);
+
+        let data_dir = app.platform.data_dir.to_string_lossy().to_string();
+        let log_dir = app.platform.log_dir.to_string_lossy().to_string();
+        let quarantine_root = app.quarantine.root().to_string_lossy().to_string();
+        let database = app.platform.database.clone();
+        let db_size = database.size_bytes();
+        let schema = database.schema_version();
+        let recovered = database.recovered();
+        let db_path = database.path().display().to_string();
+        card(ui, &palette, "Data", |ui| {
+            egui::Grid::new("data-paths")
+                .num_columns(2)
+                .spacing([16.0, 4.0])
+                .show(ui, |ui| {
+                    kv(ui, &palette, "Data folder", &data_dir);
+                    kv(ui, &palette, "Log folder", &log_dir);
+                    kv(ui, &palette, "Quarantine folder", &quarantine_root);
+                    kv(ui, &palette, "History database", &db_path);
+                    kv(
+                        ui,
+                        &palette,
+                        "Database size",
+                        crate::utils::format::human_size(db_size),
+                    );
+                    kv(ui, &palette, "Schema version", schema.to_string());
+                });
+            if recovered {
+                ui.add_space(4.0);
+                ui.label(RichText::new(tr("The database was damaged and has been recreated; the damaged file was kept next to it.")).size(theme::FONT_SMALL).color(palette.warning));
             }
-            if ui.button(tr("Open log folder")).clicked() {
-                open_logs = true;
-            }
-            if ui.button(tr("Open quarantine folder")).clicked() {
-                open_quarantine = true;
+            ui.horizontal(|ui| {
+                if ui.button(tr("Open data folder")).clicked() {
+                    open_data = true;
+                }
+                if ui.button(tr("Open log folder")).clicked() {
+                    open_logs = true;
+                }
+                if ui.button(tr("Open quarantine folder")).clicked() {
+                    open_quarantine = true;
+                }
+            });
+            ui.add_space(8.0);
+            section_title(ui, &palette, &tr("Settings file"));
+            let mut json = draft.to_json();
+            ui.add(
+                egui::TextEdit::multiline(&mut json)
+                    .desired_width(f32::INFINITY)
+                    .desired_rows(8),
+            );
+            if ui.button(tr("Copy")).clicked() {
+                copy = true;
             }
         });
-        ui.add_space(8.0);
-        section_title(ui, &palette, &tr("Settings file"));
-        let mut json = draft.to_json();
-        ui.add(
-            egui::TextEdit::multiline(&mut json)
-                .desired_width(f32::INFINITY)
-                .desired_rows(8),
-        );
-        if ui.button(tr("Copy")).clicked() {
-            copy = true;
-        }
-    });
+        });
     ui.add_space(10.0);
     ui.horizontal(|ui| {
         if ui

@@ -423,14 +423,20 @@ fn details(app: &mut DeepApp, ui: &mut egui::Ui, item: &InstalledApp) {
             }
         });
         section_title(ui, &palette, &tr("Uninstall"));
-        ui.horizontal_wrapped(|ui| {
-            ui.checkbox(&mut app.deep.quiet, tr("Quiet uninstall"));
-            ui.checkbox(&mut app.deep.elevated, tr("Run elevated"));
-            ui.checkbox(
-                &mut app.deep.allow_needs_review,
-                tr("Allow unusual commands"),
-            );
-        });
+        egui::CollapsingHeader::new(tr("Advanced options"))
+            .id_salt("installed-advanced")
+            // Forced open when the command needs the "unusual commands" box.
+            .open((plan.trust == CommandTrust::NeedsReview).then_some(true))
+            .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.checkbox(&mut app.deep.quiet, tr("Quiet uninstall"));
+                ui.checkbox(&mut app.deep.elevated, tr("Run elevated"));
+                ui.checkbox(
+                    &mut app.deep.allow_needs_review,
+                    tr("Allow unusual commands"),
+                );
+            });
+            });
         egui::Grid::new("installed-plan")
             .num_columns(2)
             .spacing([16.0, 4.0])
