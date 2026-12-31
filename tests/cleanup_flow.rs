@@ -505,11 +505,7 @@ fn permanent_deletion_requires_high_confidence_and_no_user_data() {
     f.seed_zoom_key();
 
     let items = [
-        directory(
-            &medium_dir,
-            r"C:\Users\user\AppData\Roaming\Zoom\cache",
-            Confidence::Medium,
-        ),
+        directory(&medium_dir, f.display(&medium_dir), Confidence::Medium),
         value(ZOOM_KEY, "version", Confidence::High),
         user_data,
     ];
