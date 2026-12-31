@@ -444,24 +444,21 @@ fn remove_link(path: &Path, metadata: &Metadata) -> io::Result<()> {
                 let _ = fs::set_permissions(path, permissions);
             }
         }
-        // `DeleteFileW` is the documented way to delete a reparse point (junction or
-        // symlink): the link is removed and the target is never touched. Some systems
-        // refuse `RemoveDirectoryW` on reparse points with "Access denied", so it is
-        // only the fallback here.
-        if let Err(file_error) = fs::remove_file(path) {
-            if metadata.is_dir() {
-                match fs::remove_dir(path) {
-                    Ok(()) => Ok(()),
-                    Err(dir_error) => Err(std::io::Error::other(format!(
-                        "cannot delete the reparse point \"{}\": DeleteFile: {file_error}; RemoveDirectory: {dir_error}",
-                        path.display()
-                    ))),
-                }
-            } else {
-                Err(file_error)
-            }
-        } else {
-            Ok(())
+        // std's `is_dir()` reports false for every reparse point, so the kind cannot
+        // select the deletion call. Both calls delete the link itself and never follow
+        // it: a junction (or directory symlink) is removed with `RemoveDirectoryW`, a
+        // file symlink with `DeleteFileW`; the other call fails harmlessly for that
+        // kind, so both are tried and both errors are reported when both refuse.
+        let dir_error = match fs::remove_dir(path) {
+            Ok(()) => return Ok(()),
+            Err(error) => error,
+        };
+        match fs::remove_file(path) {
+            Ok(()) => Ok(()),
+            Err(file_error) => Err(std::io::Error::other(format!(
+                "cannot delete the reparse point \"{}\": RemoveDirectory: {dir_error}; DeleteFile: {file_error}",
+                path.display()
+            ))),
         }
     }
 }
