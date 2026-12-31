@@ -78,7 +78,12 @@ fn leftover_traces(fx: &Fixture, name: &str) {
         RegRoot::Hkcu,
         RegView::System64,
         &format!(r"SOFTWARE\{name}"),
-        vec![("InstallDir", V::String(format!(r"C:\Program Files\{name}")))],
+        // Real uninstaller traces point at the installation directory itself, so the
+        // scanner can corroborate the key against the registered install location.
+        vec![(
+            "InstallDir",
+            V::String(app_dir(fx, name).to_string_lossy().to_string()),
+        )],
     );
 }
 
@@ -210,15 +215,14 @@ fn a_successful_uninstall_is_verified_by_the_system_state_and_scanned_for_leftov
         .iter()
         .find(|i| i.kind == ComponentKind::RegistryKey && i.location.ends_with(r"SOFTWARE\Zoom"))
         .expect("the settings key was found");
-    // On Windows the traced installation directory is the registered one and the key's
-    // InstallDir value confirms ownership (High); elsewhere the paths differ by design
-    // of the fixture, so only the exact name remains (Medium).
-    let expected = if cfg!(windows) {
-        Confidence::High
-    } else {
-        Confidence::Medium
-    };
-    assert_eq!(key_item.confidence, expected, "{:?}", key_item.reasons);
+    // The key's InstallDir value points into the registered installation directory,
+    // which corroborates the exact name match on every platform.
+    assert_eq!(
+        key_item.confidence,
+        Confidence::High,
+        "{:?}",
+        key_item.reasons
+    );
     assert!(
         leftovers
             .items
