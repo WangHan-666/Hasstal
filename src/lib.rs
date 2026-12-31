@@ -34,6 +34,21 @@ pub fn run() -> anyhow::Result<()> {
     ui::run()
 }
 
+/// Show an error the application cannot recover from (Windows only).
+#[cfg(windows)]
+pub fn show_fatal_error(message: &str) {
+    use ::windows::core::HSTRING;
+    use ::windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+    unsafe {
+        MessageBoxW(
+            None,
+            &HSTRING::from(message),
+            &HSTRING::from(APP_NAME),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

@@ -1,8 +1,15 @@
 //! Executable entry point.
 
+// GUI program: Windows must not open a console (CMD) window next to the application.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
 #[cfg(windows)]
-fn main() -> anyhow::Result<()> {
-    deep_uninstaller::run()
+fn main() {
+    // There is no console, so a startup error has to be shown in a message box.
+    if let Err(error) = deep_uninstaller::run() {
+        deep_uninstaller::show_fatal_error(&format!("{error:#}"));
+        std::process::exit(1);
+    }
 }
 
 #[cfg(not(windows))]

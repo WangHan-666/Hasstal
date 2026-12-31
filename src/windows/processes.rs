@@ -5,12 +5,14 @@
 //! goes through the Windows shell `runas` verb which shows the standard UAC consent
 //! dialog; the resulting process handle is monitored exactly like a normal child.
 
+use std::collections::HashSet;
 use std::io;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::utils::error::Result;
+use crate::utils::winpath::is_within;
 
 /// Everything needed to launch an external program.
 #[derive(Debug, Clone)]
@@ -159,6 +161,65 @@ pub fn monitor(
     }
 }
 
+/// An uninstaller that is finished only when its helper processes are gone too.
+///
+/// NSIS and Inno Setup copy themselves to a temporary folder and the process that was
+/// started can exit at once, while the real uninstaller is still open. Verifying and
+/// scanning at that moment would find the application still installed.
+pub struct WaitForHelpers {
+    inner: Box<dyn LaunchedProcess>,
+    /// Images that were already running before the launch.
+    before: HashSet<String>,
+    /// Folder of the uninstaller.
+    dir: Option<String>,
+    running: Box<dyn Fn() -> Vec<String> + Send>,
+    exited: Option<std::process::ExitStatus>,
+}
+
+impl WaitForHelpers {
+    /// Wrap a just launched process; `before` must be taken before the launch.
+    pub fn new(
+        inner: Box<dyn LaunchedProcess>,
+        before: Vec<String>,
+        dir: Option<String>,
+        running: Box<dyn Fn() -> Vec<String> + Send>,
+    ) -> Self {
+        WaitForHelpers {
+            inner,
+            before: before.into_iter().collect(),
+            dir,
+            running,
+            exited: None,
+        }
+    }
+
+    /// A process started since the launch, from a temporary or the uninstaller folder.
+    fn helper_running(&self) -> bool {
+        (self.running)().iter().any(|image| {
+            !self.before.contains(image)
+                && (image.to_lowercase().contains(r"\temp\")
+                    || self.dir.as_deref().is_some_and(|dir| is_within(image, dir)))
+        })
+    }
+}
+
+impl LaunchedProcess for WaitForHelpers {
+    fn pid(&self) -> u32 {
+        self.inner.pid()
+    }
+
+    fn poll(&mut self) -> io::Result<Option<std::process::ExitStatus>> {
+        if self.exited.is_none() {
+            self.exited = self.inner.poll()?;
+        }
+        Ok(self.exited.filter(|_| !self.helper_running()))
+    }
+
+    fn kill(&mut self) -> io::Result<()> {
+        self.inner.kill()
+    }
+}
+
 /// Standard launcher based on `std::process::Command`.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct StdProcessLauncher;
@@ -258,10 +319,20 @@ pub mod win32 {
 
     impl ProcessLauncher for Win32ProcessLauncher {
         fn launch(&self, spec: &LaunchSpec) -> Result<Box<dyn LaunchedProcess>> {
-            if !spec.elevated {
-                return StdProcessLauncher.launch(spec);
-            }
-            launch_elevated(spec)
+            let before = super::running_process_images().unwrap_or_default();
+            let process = if spec.elevated {
+                launch_elevated(spec)?
+            } else {
+                StdProcessLauncher.launch(spec)?
+            };
+            Ok(Box::new(WaitForHelpers::new(
+                process,
+                before,
+                spec.working_dir
+                    .as_ref()
+                    .map(|dir| dir.to_string_lossy().into_owned()),
+                Box::new(|| super::running_process_images().unwrap_or_default()),
+            )))
         }
     }
 
@@ -581,5 +652,43 @@ mod tests {
         assert_eq!(quote_argument("a\"b"), "\"a\\\"b\"");
         assert_eq!(quote_argument("C:\\dir\\"), "\"C:\\dir\\\\\"");
         assert_eq!(quote_argument(""), "\"\"");
+    }
+
+    #[test]
+    fn waits_for_helper_processes_after_the_first_process_exits() {
+        struct Exited;
+        impl LaunchedProcess for Exited {
+            fn pid(&self) -> u32 {
+                1
+            }
+            fn poll(&mut self) -> io::Result<Option<std::process::ExitStatus>> {
+                Ok(Some(Default::default()))
+            }
+            fn kill(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let old = r"C:\Users\a\AppData\Local\Temp\old.exe";
+        let other = r"C:\Program Files\Browser\browser.exe";
+        for helper in [
+            r"C:\Users\a\AppData\Local\Temp\~nsu.tmp\Au_.exe",
+            r"C:\Apps\Zoom\cleanup.exe",
+        ] {
+            let running = Arc::new(Mutex::new(vec![old.to_string(), helper.to_string()]));
+            let shared = running.clone();
+            let mut process = WaitForHelpers::new(
+                Box::new(Exited),
+                vec![old.to_string()],
+                Some(r"C:\Apps\Zoom".to_string()),
+                Box::new(move || shared.lock().unwrap().clone()),
+            );
+            assert!(
+                process.poll().unwrap().is_none(),
+                "{helper} is still running"
+            );
+            *running.lock().unwrap() = vec![old.to_string(), other.to_string()];
+            assert!(process.poll().unwrap().is_some());
+        }
     }
 }
