@@ -1,15 +1,15 @@
-# Deep Uninstaller
+# Hasstal
 
 **A professional, safety-first deep uninstaller for Windows, written entirely in Rust.**
 
-Deep Uninstaller lists what is installed on a Windows machine, runs each application's own
+Hasstal lists what is installed on a Windows machine, runs each application's own
 uninstaller and *verifies* what actually happened, then finds the leftovers the uninstaller
 left behind (files, folders, registry keys and values, services, scheduled tasks, startup
 entries) and removes them - only when several independent signals prove that they belong to
 the application, with a review before every removal and a quarantine to put things back.
 
-![CI](https://github.com/your-github-user/deep-uninstaller/actions/workflows/ci.yml/badge.svg)
-![Release](https://github.com/your-github-user/deep-uninstaller/actions/workflows/release.yml/badge.svg)
+![CI](https://github.com/your-github-user/hasstal/actions/workflows/ci.yml/badge.svg)
+![Release](https://github.com/your-github-user/hasstal/actions/workflows/release.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-MIT-blue.svg)
 ![Rust](https://img.shields.io/badge/rust-1.95%2B-orange.svg)
 ![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0078D6.svg)
@@ -122,7 +122,7 @@ These rules are implemented in the engine and are independent of the interface:
 |---|---|
 | Dashboard | Counts, quick actions, recent activity and scans |
 | Installed Applications | Search, filter, details, uninstall, bulk selection |
-| Deep Uninstaller | Guided uninstall with options, live progress, verification and leftover review |
+| Hasstal | Guided uninstall with options, live progress, verification and leftover review |
 | Leftover Scanner | Ad-hoc targets (history, broken registrations, typed names), scanner options, results |
 | Windows Components | Services, scheduled tasks, startup entries |
 | Quarantine | Sessions, entries, restore, purge, storage usage |
@@ -142,9 +142,9 @@ the dark theme is the default and all texts exist in English and Simplified Chin
 
 ## Install
 
-Download `deep-uninstaller-v<version>-windows-x64.exe` (or the `.zip` containing the
+Download `hasstal-v<version>-windows-x64.exe` (or the `.zip` containing the
 executable with the README, LICENSE and CHANGELOG) from the
-[releases page](https://github.com/your-github-user/deep-uninstaller/releases) and check it
+[releases page](https://github.com/your-github-user/hasstal/releases) and check it
 against `SHA256SUMS.txt`. Builds produced by this repository are **not code-signed**;
 SmartScreen may show a warning.
 
@@ -211,10 +211,10 @@ tools/icon-gen/       development tool that generates the icons (Rust, not shipp
 `cargo test --all-targets` (on Linux the tests use the in-memory providers, temporary
 directories and - for the cross-volume moves - `/dev/shm` as a second file system). On the
 Windows runner it also runs `cargo build --release --target x86_64-pc-windows-msvc` and
-uploads the executable as the artifact `deep-uninstaller-windows-x64`.
+uploads the executable as the artifact `hasstal-windows-x64`.
 `.github/workflows/release.yml` runs on pushed
 `v*` tags: it checks that the tag matches the crate version, builds, packages
-`deep-uninstaller-v<version>-windows-x64.exe` and a `.zip` (executable, README, LICENSE,
+`hasstal-v<version>-windows-x64.exe` and a `.zip` (executable, README, LICENSE,
 CHANGELOG), writes `SHA256SUMS.txt` and publishes the GitHub release with the workflow's
 own token (`contents: write`, nothing else). All actions are pinned to full commit SHAs.
 
@@ -238,7 +238,7 @@ a fresh one is created (the application says so on the dashboard).
 
 - No tool can promise the complete removal of every trace; review the leftovers before
   removing them.
-- An uninstaller is the application's own program: Deep Uninstaller launches it, waits
+- An uninstaller is the application's own program: Hasstal launches it, waits
   for it and verifies the result, but cannot control what it does.
 - MSIX/Store packages are removed through PowerShell's `Remove-AppxPackage` cmdlet (the
   package manager of Windows), not by a proprietary routine.

@@ -1,25 +1,25 @@
 [package]
-name = "deep-uninstaller"
+name = "hasstal"
 version = "1.0.0"
 edition = "2021"
 rust-version = "1.95"
 description = "A professional, safety-first deep uninstaller for Windows: uninstalls applications and removes verified leftovers using multiple identification signals."
 readme = "README.md"
 license = "MIT"
-repository = "https://github.com/your-github-user/deep-uninstaller"
-documentation = "https://github.com/your-github-user/deep-uninstaller#readme"
+repository = "https://github.com/your-github-user/hasstal"
+documentation = "https://github.com/your-github-user/hasstal#readme"
 keywords = ["windows", "uninstaller", "cleanup", "registry", "leftovers"]
 categories = ["command-line-utilities", "gui"]
 build = "build.rs"
-default-run = "deep-uninstaller"
+default-run = "hasstal"
 publish = false
 
 [lib]
-name = "deep_uninstaller"
+name = "hasstal"
 path = "src/lib.rs"
 
 [[bin]]
-name = "deep-uninstaller"
+name = "hasstal"
 path = "src/main.rs"
 
 [dependencies]

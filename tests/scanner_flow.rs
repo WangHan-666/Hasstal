@@ -11,17 +11,17 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use common::*;
-use deep_uninstaller::models::application::{InstallType, InstalledApp};
-use deep_uninstaller::models::history::{OperationStatus, UninstallMethod, UninstallRecord};
-use deep_uninstaller::models::scan_result::{
+use hasstal::models::application::{InstallType, InstalledApp};
+use hasstal::models::history::{OperationStatus, UninstallMethod, UninstallRecord};
+use hasstal::models::scan_result::{
     ComponentKind, Confidence, ScanItem, ScanReport, ScanTarget, Signal,
 };
-use deep_uninstaller::models::settings::ScannerSettings;
-use deep_uninstaller::services::scanner_service::ScannerService;
-use deep_uninstaller::services::task::ProgressSender;
-use deep_uninstaller::windows::registry::{RegRoot, RegValueData as V, RegView};
-use deep_uninstaller::windows::scheduled_tasks::TaskInfo;
-use deep_uninstaller::windows::services::{ServiceInfo, ServiceStartType};
+use hasstal::models::settings::ScannerSettings;
+use hasstal::services::scanner_service::ScannerService;
+use hasstal::services::task::ProgressSender;
+use hasstal::windows::registry::{RegRoot, RegValueData as V, RegView};
+use hasstal::windows::scheduled_tasks::TaskInfo;
+use hasstal::windows::services::{ServiceInfo, ServiceStartType};
 
 const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 const ZOOM_DIR: &str = r"C:\Program Files\Zoom";

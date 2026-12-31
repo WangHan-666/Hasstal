@@ -5,19 +5,17 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
-use deep_uninstaller::database::repository::{history, settings as settings_repo};
-use deep_uninstaller::database::{Database, MIGRATIONS};
-use deep_uninstaller::models::application::InstalledApp;
-use deep_uninstaller::models::cleanup_item::{CleanupMode, CleanupReport};
-use deep_uninstaller::models::history::{OperationStatus, UninstallMethod, UninstallRecord};
-use deep_uninstaller::models::settings::{Language, Settings, Theme};
-use deep_uninstaller::services::history_service::HistoryService;
-use deep_uninstaller::services::Platform;
-use deep_uninstaller::utils::logger;
-use deep_uninstaller::windows::mock::{
-    MemoryRegistry, MemoryServiceController, MemoryTaskController,
-};
-use deep_uninstaller::windows::registry::{RegRoot, RegView};
+use hasstal::database::repository::{history, settings as settings_repo};
+use hasstal::database::{Database, MIGRATIONS};
+use hasstal::models::application::InstalledApp;
+use hasstal::models::cleanup_item::{CleanupMode, CleanupReport};
+use hasstal::models::history::{OperationStatus, UninstallMethod, UninstallRecord};
+use hasstal::models::settings::{Language, Settings, Theme};
+use hasstal::services::history_service::HistoryService;
+use hasstal::services::Platform;
+use hasstal::utils::logger;
+use hasstal::windows::mock::{MemoryRegistry, MemoryServiceController, MemoryTaskController};
+use hasstal::windows::registry::{RegRoot, RegView};
 
 const TABLES: [&str; 11] = [
     "schema_migrations",
@@ -184,7 +182,7 @@ fn a_corrupt_database_is_moved_aside_and_replaced_by_a_fresh_one() {
         .with(|conn| {
             conn.execute("CREATE TABLE t (x INTEGER)", [])
                 .map(|_| ())
-                .map_err(|e| deep_uninstaller::utils::Error::Database(e.to_string()))
+                .map_err(|e| hasstal::utils::Error::Database(e.to_string()))
         })
         .unwrap();
     let mut damaged = std::fs::read(&second).unwrap();
@@ -290,7 +288,7 @@ fn history_is_exported_and_pruned_by_date() {
     report.finished_at = "2020-02-02T00:00:01Z".into();
     platform
         .database
-        .with(|conn| deep_uninstaller::database::repository::cleanup::save_report(conn, &report))
+        .with(|conn| hasstal::database::repository::cleanup::save_report(conn, &report))
         .unwrap();
     assert_eq!(service.stats().unwrap().uninstall_count, 2);
     assert_eq!(service.cleanups(10).unwrap().len(), 1);
@@ -312,7 +310,7 @@ fn history_is_exported_and_pruned_by_date() {
     assert!(parsed["generated_at"].is_string());
 
     let markdown = service.export_markdown().unwrap();
-    assert!(markdown.starts_with("# Deep Uninstaller"));
+    assert!(markdown.starts_with("# Hasstal"));
     assert!(
         markdown.contains("| Old App |") && markdown.contains("| Recent App |"),
         "{markdown}"
@@ -394,10 +392,10 @@ fn log_files_are_written_and_pruned_by_retention() {
     assert!(error.to_string().contains("already"), "{error}");
 
     // Retention deletes log files older than the limit and nothing else.
-    let old = logs.join("deep-uninstaller.2020-01-01.log");
+    let old = logs.join("hasstal.2020-01-01.log");
     std::fs::write(&old, "old").unwrap();
     // Not the current date: the appender's file for today must stay untouched.
-    let recent = logs.join("deep-uninstaller.2026-12-29.log");
+    let recent = logs.join("hasstal.2026-12-29.log");
     std::fs::write(&recent, "recent").unwrap();
     let unrelated = logs.join("notes.txt");
     std::fs::write(&unrelated, "keep").unwrap();

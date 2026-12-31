@@ -6,17 +6,15 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use deep_uninstaller::models::application::{InstallType, InstalledApp};
-use deep_uninstaller::models::scan_result::ScanTarget;
-use deep_uninstaller::services::Platform;
-use deep_uninstaller::windows::filesystem::KnownPaths;
-use deep_uninstaller::windows::mock::{
-    MemoryRegistry, MemoryServiceController, MemoryTaskController,
-};
-use deep_uninstaller::windows::processes::{LaunchSpec, LaunchedProcess, ProcessLauncher};
-use deep_uninstaller::windows::registry::{RegRoot, RegValueData as V, RegView};
-use deep_uninstaller::windows::scheduled_tasks::TaskInfo;
-use deep_uninstaller::windows::services::{ServiceInfo, ServiceStartType, ServiceState};
+use hasstal::models::application::{InstallType, InstalledApp};
+use hasstal::models::scan_result::ScanTarget;
+use hasstal::services::Platform;
+use hasstal::windows::filesystem::KnownPaths;
+use hasstal::windows::mock::{MemoryRegistry, MemoryServiceController, MemoryTaskController};
+use hasstal::windows::processes::{LaunchSpec, LaunchedProcess, ProcessLauncher};
+use hasstal::windows::registry::{RegRoot, RegValueData as V, RegView};
+use hasstal::windows::scheduled_tasks::TaskInfo;
+use hasstal::windows::services::{ServiceInfo, ServiceStartType, ServiceState};
 
 /// The classic uninstall registration of a machine-wide, 64-bit application.
 pub const UNINSTALL: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
@@ -190,8 +188,7 @@ impl LaunchedProcess for FakeProcess {
     }
 }
 
-pub type LaunchAction =
-    Arc<dyn Fn(&LaunchSpec) -> Result<(), deep_uninstaller::utils::Error> + Send + Sync>;
+pub type LaunchAction = Arc<dyn Fn(&LaunchSpec) -> Result<(), hasstal::utils::Error> + Send + Sync>;
 
 /// A launcher that never starts a real process: it records the launch and performs
 /// `action` (simulating what the vendor's uninstaller would do).
@@ -221,10 +218,7 @@ impl FakeLauncher {
 }
 
 impl ProcessLauncher for FakeLauncher {
-    fn launch(
-        &self,
-        spec: &LaunchSpec,
-    ) -> deep_uninstaller::utils::Result<Box<dyn LaunchedProcess>> {
+    fn launch(&self, spec: &LaunchSpec) -> hasstal::utils::Result<Box<dyn LaunchedProcess>> {
         // Recorded as `<program> <args...>` (raw tail when present).
         let mut line = spec.program.to_string_lossy().to_string();
         if let Some(tail) = &spec.raw_tail {
@@ -251,10 +245,7 @@ pub struct FailingLauncher {
 }
 
 impl ProcessLauncher for FailingLauncher {
-    fn launch(
-        &self,
-        spec: &LaunchSpec,
-    ) -> deep_uninstaller::utils::Result<Box<dyn LaunchedProcess>> {
+    fn launch(&self, spec: &LaunchSpec) -> hasstal::utils::Result<Box<dyn LaunchedProcess>> {
         *self.calls.lock().unwrap() += 1;
         let _ = spec;
         Ok(Box::new(FakeProcess {

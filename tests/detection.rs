@@ -5,9 +5,9 @@
 mod common;
 
 use common::*;
-use deep_uninstaller::models::application::{AppWarning, InstallType};
-use deep_uninstaller::services::app_service::{search, AppService};
-use deep_uninstaller::windows::registry::{RegRoot, RegValueData as V, RegView};
+use hasstal::models::application::{AppWarning, InstallType};
+use hasstal::services::app_service::{search, AppService};
+use hasstal::windows::registry::{RegRoot, RegValueData as V, RegView};
 
 fn helper_tool(fx: &Fixture) {
     let dir = fx
@@ -136,7 +136,7 @@ fn entries_from_every_hive_and_view_are_detected_and_duplicates_merged() {
     let stored = |hidden| {
         fx.platform
             .database
-            .with(|conn| deep_uninstaller::database::repository::apps::list(conn, hidden))
+            .with(|conn| hasstal::database::repository::apps::list(conn, hidden))
             .unwrap()
             .len()
     };
@@ -229,9 +229,9 @@ fn warnings_and_types_follow_the_registered_entry() {
     let old = find("Old App");
     assert!(old.has_warning(AppWarning::UninstallerMissing));
     assert!(old.has_warning(AppWarning::InstallDirMissing));
-    let plan = deep_uninstaller::core::uninstall::plan_uninstall(
+    let plan = hasstal::core::uninstall::plan_uninstall(
         old,
-        &deep_uninstaller::core::uninstall::UninstallOptions::default(),
+        &hasstal::core::uninstall::UninstallOptions::default(),
     );
     assert!(!plan.is_runnable());
     assert!(

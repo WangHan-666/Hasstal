@@ -129,7 +129,7 @@ impl HistoryService {
         let cleanups = self.cleanups(500)?;
         let stats = self.stats()?;
         let mut out = String::new();
-        out.push_str("# Deep Uninstaller - history report\n\n");
+        out.push_str("# Hasstal - history report\n\n");
         out.push_str(&format!(
             "Generated: {}  \n",
             crate::utils::format::now_iso()
@@ -245,7 +245,7 @@ mod tests {
         let json = service.export_json().unwrap();
         assert!(json.contains("Zoom") && json.contains("uninstalls"));
         let markdown = service.export_markdown().unwrap();
-        assert!(markdown.contains("# Deep Uninstaller") && markdown.contains("| Zoom |"));
+        assert!(markdown.contains("# Hasstal") && markdown.contains("| Zoom |"));
         let path = service
             .export_to(&dir.path().join("report.md"), true)
             .unwrap();

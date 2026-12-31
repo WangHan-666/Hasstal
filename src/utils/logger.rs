@@ -16,8 +16,8 @@ use tracing_subscriber::{fmt, EnvFilter, Layer, Registry};
 
 use crate::utils::error::{Error, Result};
 
-/// File name prefix of the rolling log (`deep-uninstaller.log.YYYY-MM-DD`).
-pub const LOG_FILE_PREFIX: &str = "deep-uninstaller";
+/// File name prefix of the rolling log (`hasstal.log.YYYY-MM-DD`).
+pub const LOG_FILE_PREFIX: &str = "hasstal";
 /// Maximum number of lines kept in the in-memory buffer.
 pub const BUFFER_CAPACITY: usize = 500;
 
@@ -226,9 +226,9 @@ mod tests {
     #[test]
     fn retention_removes_only_old_log_files() {
         let dir = tempfile::tempdir().unwrap();
-        let old = dir.path().join("deep-uninstaller.log.2020-01-01");
+        let old = dir.path().join("hasstal.log.2020-01-01");
         fs::write(&old, "old").unwrap();
-        let recent = dir.path().join("deep-uninstaller.log.2099-01-01");
+        let recent = dir.path().join("hasstal.log.2099-01-01");
         fs::write(&recent, "recent").unwrap();
         let unrelated = dir.path().join("settings.json");
         fs::write(&unrelated, "{}").unwrap();

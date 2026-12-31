@@ -1,4 +1,4 @@
-//! Deep Uninstaller - a safety-first deep uninstaller for Windows.
+//! Hasstal - a safety-first deep uninstaller for Windows.
 //!
 //! Crate layout:
 //! * [`models`] - data shared between layers,
@@ -22,11 +22,11 @@ pub mod windows;
 mod test_support;
 
 /// Application name used in titles, logs and history.
-pub const APP_NAME: &str = "Deep Uninstaller";
+pub const APP_NAME: &str = "Hasstal";
 /// Crate version (from `Cargo.toml`).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// Source repository (shown in the About page).
-pub const REPOSITORY: &str = "https://github.com/your-github-user/deep-uninstaller";
+pub const REPOSITORY: &str = "https://github.com/your-github-user/hasstal";
 
 /// Launch the desktop application (Windows only).
 #[cfg(windows)]

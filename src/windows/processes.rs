@@ -395,7 +395,8 @@ pub mod win32 {
             } else {
                 PCWSTR::from_raw(parameters_wide.as_ptr())
             },
-            nShow: SW_SHOWNORMAL.0,
+            // 0 is SW_HIDE: a hidden launch must not flash a console window.
+            nShow: if spec.hide_window { 0 } else { SW_SHOWNORMAL.0 },
             ..Default::default()
         };
         let ok = unsafe { ShellExecuteExW(&mut info) };

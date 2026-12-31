@@ -1,4 +1,4 @@
-//! Cleanup screens shared by the Deep Uninstaller and the Leftover Scanner: the review
+//! Cleanup screens shared by the Hasstal and the Leftover Scanner: the review
 //! dialog, the recorded result and the leftover browser (filters, selection, details).
 
 use std::collections::HashSet;
@@ -157,7 +157,7 @@ pub fn review(
             &palette,
             Icon::Warning,
             palette.warning,
-            "Deep Uninstaller runs with standard rights: items that need administrator rights will fail with access denied. Restart as administrator to process them as well.",
+            "Hasstal runs with standard rights: items that need administrator rights will fail with access denied. Restart as administrator to process them as well.",
         );
     }
     ui.add_space(8.0);

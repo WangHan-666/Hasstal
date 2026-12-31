@@ -9,17 +9,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use common::*;
-use deep_uninstaller::core::bulk_uninstall::{BulkItem, BulkState};
-use deep_uninstaller::core::uninstall::{CommandTrust, UninstallOptions, Verdict};
-use deep_uninstaller::models::application::{AppWarning, InstallType, InstalledApp};
-use deep_uninstaller::models::history::{OperationStatus, UninstallMethod};
-use deep_uninstaller::models::scan_result::{ComponentKind, Confidence, ScanReport};
-use deep_uninstaller::services::history_service::HistoryService;
-use deep_uninstaller::services::task::ProgressSender;
-use deep_uninstaller::services::uninstall_service::UninstallService;
-use deep_uninstaller::utils::Error;
-use deep_uninstaller::windows::processes::{LaunchSpec, ProcessLauncher};
-use deep_uninstaller::windows::registry::{RegRoot, RegValueData as V, RegView, Registry};
+use hasstal::core::bulk_uninstall::{BulkItem, BulkState};
+use hasstal::core::uninstall::{CommandTrust, UninstallOptions, Verdict};
+use hasstal::models::application::{AppWarning, InstallType, InstalledApp};
+use hasstal::models::history::{OperationStatus, UninstallMethod};
+use hasstal::models::scan_result::{ComponentKind, Confidence, ScanReport};
+use hasstal::services::history_service::HistoryService;
+use hasstal::services::task::ProgressSender;
+use hasstal::services::uninstall_service::UninstallService;
+use hasstal::utils::Error;
+use hasstal::windows::processes::{LaunchSpec, ProcessLauncher};
+use hasstal::windows::registry::{RegRoot, RegValueData as V, RegView, Registry};
 
 const PACKAGE: &str = "Zoom.Zoom_5.17.11.0_x64__abc";
 
@@ -141,7 +141,7 @@ fn run(
     service: &UninstallService,
     app: &InstalledApp,
     options: &UninstallOptions,
-) -> deep_uninstaller::services::uninstall_service::UninstallOutcome {
+) -> hasstal::services::uninstall_service::UninstallOutcome {
     service
         .uninstall(app, options, cancel(), ProgressSender::detached())
         .unwrap()

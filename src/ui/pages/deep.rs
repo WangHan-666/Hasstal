@@ -1,4 +1,4 @@
-//! Deep Uninstaller: choose an application, review the plan, run its official uninstaller,
+//! Hasstal: choose an application, review the plan, run its official uninstaller,
 //! read the verification, then scan and clean the leftovers.
 
 use egui::RichText;
@@ -16,9 +16,10 @@ use super::super::i18n::tr;
 use super::super::theme::{self, Palette};
 use super::cleanup;
 
-fn phase_text(progress: Option<&UninstallProgress>) -> String {
+pub(crate) fn phase_text(progress: Option<&UninstallProgress>) -> String {
     match progress {
         None | Some(UninstallProgress::Preparing) => tr("Preparing the uninstall"),
+        Some(UninstallProgress::RestorePoint) => tr("Creating a restore point"),
         Some(UninstallProgress::Running(elapsed)) => format!(
             "{} {}",
             tr("Uninstaller running for"),

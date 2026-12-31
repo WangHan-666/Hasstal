@@ -2,27 +2,21 @@
 //! rules, path validation and component protection. The policy only evaluates; the one
 //! test that needs files builds a temporary tree.
 
-use deep_uninstaller::core::safety::SafetyPolicy;
-use deep_uninstaller::models::scan_result::{
-    ComponentKind, Confidence, Evidence, ScanItem, Signal,
-};
-use deep_uninstaller::models::settings::CleanupSettings;
-use deep_uninstaller::utils::validator;
-use deep_uninstaller::windows::filesystem::KnownPaths;
-use deep_uninstaller::windows::registry::{RegRoot, RegView};
-use deep_uninstaller::windows::scheduled_tasks::TaskInfo;
-use deep_uninstaller::windows::services::{ServiceInfo, ServiceStartType, ServiceState};
-use deep_uninstaller::windows::startup::StartupEntry;
+use hasstal::core::safety::SafetyPolicy;
+use hasstal::models::scan_result::{ComponentKind, Confidence, Evidence, ScanItem, Signal};
+use hasstal::models::settings::CleanupSettings;
+use hasstal::utils::validator;
+use hasstal::windows::filesystem::KnownPaths;
+use hasstal::windows::registry::{RegRoot, RegView};
+use hasstal::windows::scheduled_tasks::TaskInfo;
+use hasstal::windows::services::{ServiceInfo, ServiceStartType, ServiceState};
+use hasstal::windows::startup::StartupEntry;
 
 const GUID: &str = "{01234567-89AB-CDEF-0123-456789ABCDEF}";
 const UNINSTALL: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall";
 
 fn fs_item(kind: ComponentKind, location: &str, confidence: Confidence) -> ScanItem {
-    let mut item = ScanItem::new(
-        kind,
-        deep_uninstaller::utils::winpath::file_name(location),
-        location,
-    );
+    let mut item = ScanItem::new(kind, hasstal::utils::winpath::file_name(location), location);
     item.confidence = confidence;
     item.evidence = vec![Evidence {
         signal: Signal::NameExact,
@@ -438,12 +432,12 @@ fn paths_with_traversal_wildcards_or_roots_are_rejected() {
         validate_filesystem_path(&format!(r"C:\{}{}", "a".repeat(3000), "b")).is_ok(),
         "long paths below the Windows limit are accepted"
     );
-    use deep_uninstaller::utils::validator::validate_filesystem_path;
+    use hasstal::utils::validator::validate_filesystem_path;
     assert!(
         validator::validate_filesystem_path(r"C:\Zoom?").is_err(),
         "invalid characters are refused"
     );
-    use deep_uninstaller::utils::winpath;
+    use hasstal::utils::winpath;
     assert!(winpath::has_traversal(r"C:\Zoom\..\..\Windows"));
     assert!(
         winpath::has_traversal(r"C:\Zoom\..\hidden"),
@@ -576,7 +570,7 @@ fn core_services_boot_drivers_and_windows_tasks_are_protected() {
     );
 
     let entry = StartupEntry {
-        source: deep_uninstaller::windows::startup::StartupSource::Run,
+        source: hasstal::windows::startup::StartupSource::Run,
         name: "Zoom".into(),
         command: Some(r#""C:\Program Files\Zoom\Zoom.exe""#.into()),
         exe_path: Some(r"C:\Program Files\Zoom\Zoom.exe".into()),
@@ -585,16 +579,12 @@ fn core_services_boot_drivers_and_windows_tasks_are_protected() {
         file_path: None,
         location: r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run".into(),
     };
-    assert!(deep_uninstaller::core::safety::is_toggleable_startup(
-        &entry
-    ));
+    assert!(hasstal::core::safety::is_toggleable_startup(&entry));
     let system_entry = StartupEntry {
         exe_path: Some(r"C:\Windows\System32\OneDrive.exe".into()),
         ..entry
     };
-    assert!(!deep_uninstaller::core::safety::is_toggleable_startup(
-        &system_entry
-    ));
+    assert!(!hasstal::core::safety::is_toggleable_startup(&system_entry));
 }
 
 #[cfg(unix)]

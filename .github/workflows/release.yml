@@ -68,12 +68,12 @@ jobs:
         shell: pwsh
         run: |
           $version = "${{ env.version }}"
-          $name = "deep-uninstaller-v$version-windows-x64"
-          $exe = "target/x86_64-pc-windows-msvc/release/deep-uninstaller.exe"
+          $name = "hasstal-v$version-windows-x64"
+          $exe = "target/x86_64-pc-windows-msvc/release/hasstal.exe"
           if (-not (Test-Path $exe)) { Write-Error "executable not found: $exe"; exit 1 }
 
           New-Item -ItemType Directory -Force -Path "dist/$name" | Out-Null
-          Copy-Item $exe "dist/$name/deep-uninstaller.exe"
+          Copy-Item $exe "dist/$name/hasstal.exe"
           Copy-Item README.md, LICENSE, CHANGELOG.md "dist/$name/"
           Compress-Archive -Path "dist/$name/*" -DestinationPath "dist/$name.zip"
           Copy-Item $exe "dist/$name.exe"
@@ -106,7 +106,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $tag = "${{ github.ref_name }}"
-          $name = "deep-uninstaller-v${{ env.version }}-windows-x64"
+          $name = "hasstal-v${{ env.version }}-windows-x64"
           $assets = @("dist/$name.exe", "dist/$name.zip", "dist/SHA256SUMS.txt")
           foreach ($asset in $assets) { if (-not (Test-Path $asset)) { Write-Error "missing asset: $asset"; exit 1 } }
           gh release create $tag --verify-tag --title $tag --notes-file release-notes.md @assets

@@ -84,7 +84,7 @@ impl Page {
         match self {
             Page::Dashboard => "Dashboard",
             Page::Installed => "Programs",
-            Page::DeepUninstaller => "Deep Uninstaller",
+            Page::DeepUninstaller => "Uninstaller",
             Page::Leftovers => "Leftover Scanner",
             Page::Components => "Windows Components",
             Page::Quarantine => "Quarantine",
@@ -137,31 +137,13 @@ pub enum Dialog {
 /// What a confirmed dialog executes.
 #[derive(Debug, Clone)]
 pub enum PendingAction {
-    PurgeEntry {
-        id: String,
-    },
-    PurgeSession {
-        id: String,
-    },
-    RestoreEntry {
-        id: String,
-    },
-    RemoveComponent {
-        entry: Box<ComponentEntry>,
-    },
-    RemoveOrphan {
-        index: usize,
-    },
-    ClearHistory {
-        before: String,
-    },
+    PurgeEntry { id: String },
+    PurgeSession { id: String },
+    RestoreEntry { id: String },
+    RemoveComponent { entry: Box<ComponentEntry> },
+    RemoveOrphan { index: usize },
+    ClearHistory { before: String },
     ResetSettings,
-    StartUninstall {
-        app_id: String,
-        quiet: bool,
-        elevated: bool,
-        allow_needs_review: bool,
-    },
     BulkUninstall,
 }
 
@@ -235,7 +217,7 @@ pub struct ScanState {
     pub last_session: Option<String>,
 }
 
-/// State of the Deep Uninstaller page.
+/// State of the Hasstal page.
 pub struct DeepState {
     pub app: Option<InstalledApp>,
     pub quiet: bool,
@@ -253,6 +235,12 @@ pub struct DeepState {
     pub job_cleanup: Option<JobHandle<CleanupOutcome, CleanupProgress>>,
     pub cleanup_progress: Option<(usize, usize, String)>,
     pub last_report: Option<CleanupReport>,
+    /// Create a System Restore point before uninstalling.
+    pub restore_point: bool,
+    /// Uninstall window: 0 closed, 1 overview, 2 running, 3 registry, 4 files.
+    pub step: u8,
+    /// Leftover scan mode: 0 safe, 1 moderate, 2 advanced.
+    pub scan_mode: usize,
 }
 
 /// State of the Windows Components page.
@@ -382,6 +370,9 @@ impl DeepState {
             mode: CleanupMode::Quarantine,
             job_cleanup: None,
             cleanup_progress: None,
+            restore_point: true,
+            step: 0,
+            scan_mode: 1,
             last_report: None,
         }
     }
@@ -780,7 +771,7 @@ impl DeepApp {
         );
     }
 
-    /// Find an application by id in the installed list or the Deep Uninstaller selection.
+    /// Find an application by id in the installed list or the Hasstal selection.
     pub fn find_app(&self, id: &str) -> Option<InstalledApp> {
         self.installed
             .iter()
@@ -862,34 +853,9 @@ impl DeepApp {
             ));
             return;
         }
-        let mut detail = Vec::new();
-        if !self.uninstall.running_for(&app).is_empty() {
-            detail.push(tr("The program seems to be running; close it first."));
-        }
-        detail.push(tr(if plan.quiet {
-            "The program is removed without showing a window."
-        } else {
-            "The program's own uninstaller will open; follow its steps."
-        }));
-        if plan.needs_elevation {
-            detail.push(tr("Windows will ask for administrator permission."));
-        }
-        detail.extend(plan.warnings.clone());
-        detail.push(tr(
-            "Afterwards leftover files are scanned. Nothing else is deleted without your confirmation.",
-        ));
-        self.confirm(
-            "Uninstall",
-            tr("Uninstall {name}?").replace("{name}", &app.name),
-            detail,
-            false,
-            PendingAction::StartUninstall {
-                app_id: app.id,
-                quiet: self.deep.quiet,
-                elevated: self.deep.elevated,
-                allow_needs_review: self.deep.allow_needs_review,
-            },
-        );
+        self.deep.app = Some(app);
+        self.deep.outcome = None;
+        self.deep.step = 1;
     }
 
     pub fn start_uninstall(
@@ -914,7 +880,18 @@ impl DeepApp {
             log_dir: Some(self.platform.log_dir.clone()),
             is_elevated: self.elevated(),
         };
-        let service = self.uninstall.clone_for_job();
+        let mut service = self.uninstall.clone_for_job();
+        service.restore_point = self.deep.restore_point;
+        let scan = &mut service.scanner_settings;
+        match self.deep.scan_mode {
+            0 => scan.max_depth = scan.max_depth.min(2),
+            2 => {
+                scan.max_depth = 4;
+                scan.scan_temp = true;
+                scan.scan_user_profile = true;
+            }
+            _ => {}
+        }
         let deep_app = app.clone();
         match self
             .runner
@@ -926,6 +903,7 @@ impl DeepApp {
             Ok(job) => {
                 self.deep.app = Some(deep_app);
                 self.deep.job = Some(job);
+                self.deep.step = 2;
                 self.deep.progress = Some(UninstallProgress::Preparing);
                 self.deep.outcome = None;
                 self.deep.selected.clear();
@@ -1110,6 +1088,8 @@ impl DeepApp {
             is_elevated: self.elevated(),
             allow_needs_review: false,
         };
+        let restore_point = self.deep.restore_point;
+        let is_elevated = self.elevated();
         let mirror = Arc::new(Mutex::new(items.clone()));
         let shared = mirror.clone();
         let platform = self.platform.clone();
@@ -1138,7 +1118,11 @@ impl DeepApp {
                         timeout,
                         scanner_settings,
                         scan_after_uninstall: true,
+                        restore_point,
                     };
+                    if restore_point {
+                        service.create_restore_point(is_elevated)?;
+                    }
                     service.bulk_observed(&mut queue, &options, cancel, progress, &observer)
                 },
             );
@@ -1339,7 +1323,7 @@ impl DeepApp {
         }
         let extension = if markdown { "md" } else { "json" };
         let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
-        let path = dir.join(format!("deep-uninstaller-history-{stamp}.{extension}"));
+        let path = dir.join(format!("hasstal-history-{stamp}.{extension}"));
         match self.history.export_to(&path, markdown) {
             Ok(path) => self.toast(format!("Export written to {}", path.display())),
             Err(error) => self.toast_error(format!("Export failed: {error}")),
@@ -1444,6 +1428,8 @@ impl DeepApp {
                         .filter(|_| removed)
                         .map(recommended_ids)
                         .unwrap_or_default();
+                    // Straight to the leftovers, without asking for a scan.
+                    self.deep.step = if removed && leftovers > 0 { 3 } else { 0 };
                     self.deep.outcome = Some(outcome);
                     self.deep.job = None;
                     self.deep.progress = None;
@@ -1467,11 +1453,13 @@ impl DeepApp {
                     self.deep.progress = None;
                     self.load_history();
                     self.toast_error(format!("Uninstall failed: {message}"));
+                    self.deep.step = 0;
                 }
                 JobState::Cancelled => {
                     self.deep.job = None;
                     self.deep.progress = None;
                     self.toast_warn("Uninstall cancelled before the uninstaller was started.");
+                    self.deep.step = 0;
                     self.load_history();
                 }
                 JobState::Queued => {}
@@ -1621,7 +1609,21 @@ impl DeepApp {
                     session: session.clone(),
                 });
                 match origin {
-                    CleanupOrigin::Deep => self.deep.last_report = Some(outcome.report),
+                    CleanupOrigin::Deep => {
+                        if let Some(report) = self
+                            .deep
+                            .outcome
+                            .as_mut()
+                            .and_then(|o| o.leftovers.as_mut())
+                        {
+                            report.items.retain(|item| {
+                                !outcome.report.results.iter().any(|r| {
+                                    r.success() && !r.simulated() && r.location == item.location
+                                })
+                            });
+                        }
+                        self.deep.last_report = Some(outcome.report);
+                    }
                     CleanupOrigin::Leftovers => {
                         self.scan.last_report = Some(outcome.report);
                         self.scan.last_session = session;
@@ -1965,6 +1967,21 @@ impl DeepApp {
         let mut open = false;
         let mut refresh = false;
         ui.horizontal_wrapped(|ui| {
+            let (mark, _) = ui.allocate_exact_size(egui::Vec2::splat(28.0), egui::Sense::hover());
+            ui.painter().rect_filled(mark, 8.0, palette.accent);
+            ui.painter().text(
+                mark.center(),
+                egui::Align2::CENTER_CENTER,
+                "H",
+                egui::FontId::proportional(18.0),
+                Color32::WHITE,
+            );
+            ui.label(
+                egui::RichText::new(crate::APP_NAME)
+                    .size(theme::FONT_HEADING)
+                    .strong(),
+            );
+            ui.add_space(12.0);
             let label = if checked > 1 {
                 format!("{} ({checked})", tr("Uninstall"))
             } else {
@@ -2088,8 +2105,143 @@ impl DeepApp {
 
     // ------------------------------------------------------------------ dialogs & toasts
 
+    /// The uninstall window, step by step: overview, uninstaller, registry leftovers,
+    /// file leftovers. Deleting goes through the cleanup review and the quarantine.
+    fn show_wizard(&mut self, ctx: &egui::Context) {
+        let step = self.deep.step;
+        let Some(app) = self.deep.app.clone().filter(|_| step > 0) else {
+            return;
+        };
+        let palette = self.palette;
+        let registry = step == 3;
+        let mut items: Vec<ScanItem> = self
+            .deep
+            .outcome
+            .as_ref()
+            .and_then(|o| o.leftovers.as_ref())
+            .map(|r| r.items.clone())
+            .unwrap_or_default();
+        items.retain(|item| item.native_path.is_none() == registry);
+        // As in Revo, an empty registry list is skipped.
+        if step == 3 && items.is_empty() {
+            self.deep.step = 4;
+            return;
+        }
+        let (mut start, mut delete, mut next, mut close) = (false, false, false, false);
+        egui::Window::new(format!("{} - {}", tr("Uninstall"), app.name))
+            .id(egui::Id::unique("uninstall-wizard"))
+            .collapsible(false)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .default_width(680.0)
+            .show(ctx, |ui| match step {
+                1 => {
+                    for text in [&app.publisher, &app.version].into_iter().flatten() {
+                        ui.label(text);
+                    }
+                    for warning in &UninstallService::plan(&app, &self.deep_options()).warnings {
+                        ui.label(warning);
+                    }
+                    ui.add_space(8.0);
+                    ui.checkbox(
+                        &mut self.deep.restore_point,
+                        tr("Create a System Restore point first"),
+                    );
+                    ui.horizontal(|ui| {
+                        ui.label(tr("Scan mode"));
+                        for (index, name) in ["Safe", "Moderate", "Advanced"].iter().enumerate() {
+                            ui.radio_value(&mut self.deep.scan_mode, index, tr(name));
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        let button = egui::Button::new(tr("Continue")).fill(palette.accent);
+                        start = ui.add(button).clicked();
+                        close = ui.button(tr("Cancel")).clicked();
+                    });
+                }
+                2 => {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(pages::deep::phase_text(self.deep.progress.as_ref()));
+                    });
+                    if ui.button(tr("Cancel")).clicked() {
+                        self.cancel_uninstall();
+                    }
+                }
+                _ => {
+                    ui.strong(tr(if registry {
+                        "Registry leftovers"
+                    } else {
+                        "File leftovers"
+                    }));
+                    egui::ScrollArea::vertical()
+                        .max_height(340.0)
+                        .show(ui, |ui| {
+                            for item in &items {
+                                let mut checked = self.deep.selected.contains(&item.id);
+                                let color = palette.confidence(item.confidence);
+                                let text = egui::RichText::new(&item.location).color(color);
+                                if ui.checkbox(&mut checked, text).changed() {
+                                    if checked {
+                                        self.deep.selected.insert(item.id.clone());
+                                    } else {
+                                        self.deep.selected.remove(&item.id);
+                                    }
+                                }
+                            }
+                        });
+                    ui.label(
+                        egui::RichText::new(tr(
+                            "Green is high confidence. Check the others first.",
+                        ))
+                        .size(theme::FONT_SMALL)
+                        .color(palette.text_dim),
+                    );
+                    ui.horizontal(|ui| {
+                        if ui.button(tr("Select all")).clicked() {
+                            self.deep
+                                .selected
+                                .extend(items.iter().map(|item| item.id.clone()));
+                        }
+                        let ready = self.settings.cleanup.quarantine_enabled
+                            && !self.mutating()
+                            && items.iter().any(|i| self.deep.selected.contains(&i.id));
+                        let button = egui::Button::new(tr("Delete")).fill(palette.danger);
+                        delete = ui.add_enabled(ready, button).clicked();
+                        let label = if registry { "Next" } else { "Finish" };
+                        next = ui.button(tr(label)).clicked();
+                    });
+                }
+            });
+        if start {
+            let (quiet, elevated, review) = (
+                self.deep.quiet,
+                self.deep.elevated,
+                self.deep.allow_needs_review,
+            );
+            self.start_uninstall(&app.id, quiet, elevated, review);
+            if self.deep.step != 2 {
+                self.deep.step = 0;
+            }
+        }
+        if delete {
+            let chosen = items
+                .into_iter()
+                .filter(|item| self.deep.selected.contains(&item.id))
+                .collect();
+            let name = app.name.clone();
+            self.prepare_cleanup(chosen, CleanupMode::Quarantine, name, CleanupOrigin::Deep);
+        }
+        if next {
+            self.deep.step = if registry { 4 } else { 0 };
+        }
+        if close {
+            self.deep.step = 0;
+        }
+    }
+
     fn show_dialogs(&mut self, ctx: &egui::Context) {
         let Some(dialog) = self.dialog.clone() else {
+            self.show_wizard(ctx);
             return;
         };
         let palette = self.palette;
@@ -2129,6 +2281,13 @@ impl DeepApp {
                         for line in &detail {
                             ui.add_space(4.0);
                             ui.label(egui::RichText::new(format!("• {line}")).color(palette.text));
+                        }
+                        if matches!(*action, PendingAction::BulkUninstall) {
+                            ui.add_space(8.0);
+                            ui.checkbox(
+                                &mut self.deep.restore_point,
+                                tr("Create a System Restore point first"),
+                            );
                         }
                         ui.add_space(10.0);
                         if let Some(target) = typed_name.as_deref() {
@@ -2420,12 +2579,6 @@ impl DeepApp {
                     "Settings were reset to their defaults. History and quarantine are kept.",
                 );
             }
-            PendingAction::StartUninstall {
-                app_id,
-                quiet,
-                elevated,
-                allow_needs_review,
-            } => self.start_uninstall(&app_id, quiet, elevated, allow_needs_review),
             PendingAction::BulkUninstall => self.start_bulk(),
         }
     }
@@ -2441,6 +2594,7 @@ impl UninstallService {
             timeout: self.timeout,
             scanner_settings: self.scanner_settings.clone(),
             scan_after_uninstall: self.scan_after_uninstall,
+            restore_point: self.restore_point,
         }
     }
 }
@@ -2614,7 +2768,16 @@ pub fn open_path(path: &str) -> crate::utils::Result<()> {
 pub fn run() -> anyhow::Result<()> {
     let data_dir = std::env::var_os("LOCALAPPDATA")
         .map(std::path::PathBuf::from)
-        .map(|dir| dir.join(crate::APP_NAME.replace(' ', "")))
+        .map(|dir| {
+            // Installs from before the rebrand keep their history and quarantine.
+            let old = dir.join("DeepUninstaller");
+            let new = dir.join(crate::APP_NAME);
+            if old.is_dir() && !new.exists() {
+                old
+            } else {
+                new
+            }
+        })
         .unwrap_or_else(|| std::env::current_dir().unwrap_or_default().join("data"));
     let platform = Arc::new(Platform::system(data_dir, None)?);
     let settings = platform
@@ -2636,7 +2799,7 @@ pub fn run() -> anyhow::Result<()> {
         .with_inner_size([1320.0, 860.0])
         .with_min_inner_size([1000.0, 680.0])
         .with_title(crate::APP_NAME)
-        .with_app_id("deep-uninstaller")
+        .with_app_id("hasstal")
         .with_icon(icon);
     let creator: eframe::AppCreator<'_> = Box::new(creator(platform, settings, logs));
     // `eframe::Error` is not `Send + Sync`; convert it into a portable message.
@@ -2680,6 +2843,7 @@ fn bootstrap(
     settings: Settings,
     logs: LogHandle,
 ) -> DeepApp {
+    theme::install_fonts(&cc.egui_ctx);
     let mut app = DeepApp::new(platform, settings, logs);
     app.apply_settings(&cc.egui_ctx);
     if app.settings.general.refresh_on_startup {

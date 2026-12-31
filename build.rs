@@ -14,7 +14,7 @@ use std::process::Command;
 fn main() {
     println!("cargo:rerun-if-changed=assets/windows/app.rc.in");
     println!("cargo:rerun-if-changed=assets/windows/app.manifest");
-    println!("cargo:rerun-if-changed=assets/icons/deep-uninstaller.ico");
+    println!("cargo:rerun-if-changed=assets/icons/hasstal.ico");
 
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
     let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
@@ -23,7 +23,7 @@ fn main() {
     }
     let target = env::var("TARGET").unwrap_or_default();
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap_or_default());
-    let res_path = out_dir.join("deep-uninstaller.res");
+    let res_path = out_dir.join("hasstal.res");
 
     let Some(rc_path) = render_resource_script(&manifest_dir, &out_dir) else {
         return;
@@ -74,7 +74,7 @@ fn render_resource_script(manifest_dir: &Path, out_dir: &Path) -> Option<PathBuf
         .replace(
             "@@ICON_PATH@@",
             &manifest_dir
-                .join("assets/icons/deep-uninstaller.ico")
+                .join("assets/icons/hasstal.ico")
                 .to_string_lossy()
                 .replace('\\', "/"),
         )

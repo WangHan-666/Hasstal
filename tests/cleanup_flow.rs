@@ -12,24 +12,22 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use common::cancel;
-use deep_uninstaller::core::cleanup_engine::PreparedCleanup;
-use deep_uninstaller::database::repository::{backups, cleanup, quarantine as quarantine_repo};
-use deep_uninstaller::models::cleanup_item::{CleanupMode, ItemOutcome};
-use deep_uninstaller::models::quarantine::{QuarantineEntryKind, QuarantineStatus};
-use deep_uninstaller::models::scan_result::{
+use hasstal::core::cleanup_engine::PreparedCleanup;
+use hasstal::database::repository::{backups, cleanup, quarantine as quarantine_repo};
+use hasstal::models::cleanup_item::{CleanupMode, ItemOutcome};
+use hasstal::models::quarantine::{QuarantineEntryKind, QuarantineStatus};
+use hasstal::models::scan_result::{
     ComponentKind, Confidence, Evidence, RegistryRef, ScanItem, Signal,
 };
-use deep_uninstaller::models::settings::CleanupSettings;
-use deep_uninstaller::services::cleanup_service::{CleanupOutcome, CleanupService};
-use deep_uninstaller::services::history_service::HistoryService;
-use deep_uninstaller::services::quarantine_service::QuarantineService;
-use deep_uninstaller::services::task::ProgressSender;
-use deep_uninstaller::services::Platform;
-use deep_uninstaller::windows::filesystem::KnownPaths;
-use deep_uninstaller::windows::mock::{
-    MemoryRegistry, MemoryServiceController, MemoryTaskController,
-};
-use deep_uninstaller::windows::registry::{RegRoot, RegValueData as V, RegView};
+use hasstal::models::settings::CleanupSettings;
+use hasstal::services::cleanup_service::{CleanupOutcome, CleanupService};
+use hasstal::services::history_service::HistoryService;
+use hasstal::services::quarantine_service::QuarantineService;
+use hasstal::services::task::ProgressSender;
+use hasstal::services::Platform;
+use hasstal::windows::filesystem::KnownPaths;
+use hasstal::windows::mock::{MemoryRegistry, MemoryServiceController, MemoryTaskController};
+use hasstal::windows::registry::{RegRoot, RegValueData as V, RegView};
 
 const ROAMING_TREE: &str = "Users/user/AppData/Roaming/Zoom";
 const ZOOM_KEY: &str = r"SOFTWARE\Zoom";
@@ -717,7 +715,7 @@ fn cancellation_stops_between_items() {
     assert!(version(&f).is_some());
     assert_eq!(
         outcome.report.status(),
-        deep_uninstaller::models::history::OperationStatus::Cancelled
+        hasstal::models::history::OperationStatus::Cancelled
     );
     let history = f.history().cleanups(10).unwrap();
     assert_eq!(

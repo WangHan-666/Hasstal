@@ -27,6 +27,7 @@ use super::Platform;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum UninstallProgress {
     Preparing,
+    RestorePoint,
     Running(Duration),
     Verifying,
     Scanning(scanning::ScanPhase),
@@ -60,6 +61,8 @@ pub struct UninstallService {
     pub scanner_settings: ScannerSettings,
     /// Run a leftover scan after each uninstall.
     pub scan_after_uninstall: bool,
+    /// Create a System Restore point before the uninstaller starts.
+    pub restore_point: bool,
 }
 
 impl UninstallService {
@@ -71,6 +74,7 @@ impl UninstallService {
             timeout: Duration::from_secs(3600),
             scanner_settings: ScannerSettings::default(),
             scan_after_uninstall: true,
+            restore_point: false,
         }
     }
 
@@ -134,6 +138,31 @@ impl UninstallService {
         Ok(report)
     }
 
+    /// Create a Windows System Restore point (needs administrator rights, so UAC may
+    /// ask). `false` means Windows kept one it made in the last 24 hours instead.
+    pub fn create_restore_point(&self, is_elevated: bool) -> Result<bool> {
+        const SCRIPT: &str = "try { Checkpoint-Computer -Description 'Hasstal' \
+            -RestorePointType APPLICATION_UNINSTALL -WarningVariable w -ErrorAction Stop; \
+            if ($w) { exit 2 }; exit 0 } catch { exit 1 }";
+        let mut spec = LaunchSpec::new(uninstall::system_program(
+            r"WindowsPowerShell\v1.0\powershell.exe",
+        ))
+        .with_args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT]);
+        spec.hide_window = true;
+        spec.elevated = !is_elevated;
+        let mut process = self.launcher.launch(&spec)?;
+        let limit = Duration::from_secs(600);
+        match uninstall::monitor_uninstaller(process.as_mut(), limit, |_| {})? {
+            ProcessOutcome::Exited { code: Some(0) } => Ok(true),
+            ProcessOutcome::Exited { code: Some(2) } => Ok(false),
+            _ => Err(Error::Process(
+                "the restore point could not be created (is System Protection on?); \
+                 nothing was uninstalled. Untick the restore point to continue"
+                    .to_string(),
+            )),
+        }
+    }
+
     /// Blocking uninstall. Call from a background job. `cancel` is honoured only before the
     /// uninstaller is started; a running uninstaller is always awaited.
     pub fn uninstall(
@@ -155,6 +184,12 @@ impl UninstallService {
                     .unwrap_or_else(|| "the uninstall command cannot be executed".to_string()),
             ));
         }
+        let restore = if self.restore_point {
+            progress.send(UninstallProgress::RestorePoint);
+            Some(self.create_restore_point(options.is_elevated)?)
+        } else {
+            None
+        };
         let running_before = self.running_for(app);
         let started = Instant::now();
         let mut record = UninstallRecord::new(
@@ -181,11 +216,18 @@ impl UninstallService {
         };
         progress.send(UninstallProgress::Verifying);
         let interpretation = uninstall::interpret_exit_code(plan.method, code);
-        let verification = uninstall::verify_removal(
+        let mut verification = uninstall::verify_removal(
             app,
             self.registry.as_ref(),
             &self.platform.running_processes(),
         );
+        if let Some(created) = restore {
+            verification.summary.push_str(if created {
+                "; restore point created"
+            } else {
+                "; no new restore point (Windows keeps one per 24 hours)"
+            });
+        }
         record.exit_code = code;
         record.reboot_required = interpretation.reboot_required;
         record.registry_entry_removed = verification.registry_entry_present == Some(false);
@@ -531,6 +573,20 @@ mod tests {
             crate::core::uninstall::Verdict::PartiallyRemoved,
             "the install directory still exists"
         );
+    }
+
+    #[test]
+    fn restore_point_runs_powershell_elevated() {
+        let dir = tempfile::tempdir().unwrap();
+        let platform = Arc::new(Platform::in_memory(dir.path().join("data")).unwrap());
+        let launcher = Arc::new(RecordingLauncher::default());
+        let service = UninstallService {
+            launcher: launcher.clone(),
+            ..UninstallService::new(platform)
+        };
+        assert!(service.create_restore_point(false).unwrap());
+        assert!(launcher.programs.lock().unwrap()[0].ends_with("powershell.exe"));
+        assert_eq!(launcher.elevated.lock().unwrap().as_slice(), &[true]);
     }
 
     #[test]

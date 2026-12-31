@@ -20,7 +20,7 @@ const SAFETY: [&str; 8] = [
 
 const LIMITS: [&str; 6] = [
     "No tool can promise the complete removal of every trace. Review the leftovers before removing them.",
-    "An uninstaller is the application's own program: Deep Uninstaller launches it, waits for it and verifies the result; it cannot control what the uninstaller does.",
+    "An uninstaller is the application's own program: Hasstal launches it, waits for it and verifies the result; it cannot control what the uninstaller does.",
     "MSIX and Store packages are removed through PowerShell's Remove-AppxPackage cmdlet, the package manager of Windows.",
     "Restoring from the quarantine is not transactional: a failure can leave a partially restored registry key.",
     "Builds from this repository are not code-signed unless a certificate is configured; SmartScreen may warn.",

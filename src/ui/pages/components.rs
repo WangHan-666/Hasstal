@@ -333,9 +333,11 @@ fn details(
         });
         if entry.item.kind == ComponentKind::Service && target {
             ui.label(
-                RichText::new(tr("Enabling a service sets it to Manual start; it is never started by Deep Uninstaller."))
-                    .size(theme::FONT_SMALL)
-                    .color(palette.text_dim),
+                RichText::new(tr(
+                    "Enabling a service sets it to Manual start; it is never started by Hasstal.",
+                ))
+                .size(theme::FONT_SMALL)
+                .color(palette.text_dim),
             );
         }
         if entry.item.kind == ComponentKind::StartupEntry {

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="DeepUninstaller.DeepUninstaller" version="1.0.0.0" processorArchitecture="*"/>
-  <description>Deep Uninstaller</description>
+  <assemblyIdentity type="win32" name="Hasstal.Hasstal" version="1.0.0.0" processorArchitecture="*"/>
+  <description>Hasstal</description>
 
   <!-- Scans and read-only operations run with standard user rights.
        Administrative rights are requested explicitly (UAC) only when needed. -->
