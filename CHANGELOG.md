@@ -6,6 +6,17 @@ All notable changes to Deep Uninstaller are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Simpler, Revo-style window: one program list with large action buttons, sorting,
+  double-click to uninstall and a right-click menu; technical details are folded away.
+- Leftover scanning is part of the uninstall: results open directly afterwards, and
+  nothing is pre-selected while the program is still installed.
+- Indonesian interface (now the default; English and Chinese stay in Settings).
+- New defaults: the program's own uninstaller window is shown, and cleanup moves files
+  to the quarantine instead of starting as a dry run.
+- Fixed: program sizes were shown 1024 times too large; detail rows ran off the window.
+
 ### Fixed
 
 - Cross-volume moves into the quarantine (application on another drive than the

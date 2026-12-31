@@ -1,4 +1,5 @@
-//! Localisation of the interface chrome: English (source strings) and Simplified Chinese.
+//! Localisation of the interface chrome: English (source strings), Indonesian and
+//! Simplified Chinese.
 //!
 //! Only navigation, buttons, statuses and messages go through this table; application
 //! names, paths, registry keys and provider messages are always shown verbatim.
@@ -7,7 +8,10 @@ use std::sync::atomic::{AtomicU8, Ordering};
 
 use crate::models::settings::Language;
 
-/// 0 = English, 1 = Simplified Chinese.
+#[path = "i18n_id.rs"]
+mod indonesian;
+
+/// 0 = English, 1 = Simplified Chinese, 2 = Indonesian.
 static LANGUAGE: AtomicU8 = AtomicU8::new(0);
 
 /// `(english, simplified_chinese)` pairs. Keep sorted by the English key.
@@ -449,10 +453,12 @@ const STRINGS: &[(&str, &str)] = &[
 
 /// Switch the interface language.
 pub fn set_language(language: Language) {
-    LANGUAGE.store(
-        u8::from(matches!(language, Language::SimplifiedChinese)),
-        Ordering::Relaxed,
-    );
+    let code = match language {
+        Language::English => 0,
+        Language::SimplifiedChinese => 1,
+        Language::Indonesian => 2,
+    };
+    LANGUAGE.store(code, Ordering::Relaxed);
 }
 
 /// Whether the interface currently uses Simplified Chinese.
@@ -462,13 +468,15 @@ pub fn is_chinese() -> bool {
 
 /// Translate a chrome string; unknown strings are returned verbatim.
 pub fn tr(text: &str) -> String {
-    if !is_chinese() {
-        return text.to_string();
-    }
-    STRINGS
+    let table = match LANGUAGE.load(Ordering::Relaxed) {
+        1 => STRINGS,
+        2 => indonesian::STRINGS,
+        _ => return text.to_string(),
+    };
+    table
         .iter()
         .find(|(en, _)| *en == text)
-        .map(|(_, zh)| zh.to_string())
+        .map(|(_, translated)| translated.to_string())
         .unwrap_or_else(|| text.to_string())
 }
 
@@ -486,8 +494,17 @@ mod tests {
         assert_eq!(tr("Deep Uninstaller"), "深度卸载工具");
         assert_eq!(tr("Not in table"), "Not in table");
         assert!(is_chinese());
+        set_language(Language::Indonesian);
+        assert_eq!(tr("Settings"), "Pengaturan");
+        assert!(!is_chinese());
         set_language(Language::English);
         assert!(!is_chinese());
+        let missing: Vec<&str> = STRINGS
+            .iter()
+            .map(|(en, _)| *en)
+            .filter(|en| !indonesian::STRINGS.iter().any(|(key, _)| key == en))
+            .collect();
+        assert!(missing.is_empty(), "no Indonesian text for {missing:?}");
         let mut sorted: Vec<&str> = STRINGS.iter().map(|(en, _)| *en).collect();
         let copy = sorted.clone();
         sorted.sort();

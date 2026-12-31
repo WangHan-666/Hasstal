@@ -92,8 +92,6 @@ pub const FONT_HEADING: f32 = 19.0;
 pub const FONT_TITLE: f32 = 24.0;
 
 /// Layout metrics in points.
-pub const SIDEBAR_WIDTH: f32 = 216.0;
-pub const HEADER_HEIGHT: f32 = 56.0;
 pub const ITEM_SPACING: Vec2 = Vec2::new(10.0, 8.0);
 pub const ROW_HEIGHT: f32 = 26.0;
 pub const STATUS_HEIGHT: f32 = 26.0;

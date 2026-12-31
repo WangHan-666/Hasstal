@@ -19,9 +19,10 @@ pub enum Theme {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Language {
-    #[default]
     English,
     SimplifiedChinese,
+    #[default]
+    Indonesian,
 }
 
 /// General behaviour.
@@ -42,7 +43,7 @@ impl Default for GeneralSettings {
     fn default() -> Self {
         GeneralSettings {
             theme: Theme::Dark,
-            language: Language::English,
+            language: Language::Indonesian,
             refresh_on_startup: true,
             confirm_large_cleanups_by_name: true,
             large_cleanup_threshold_mb: 500,
@@ -124,7 +125,7 @@ impl Default for CleanupSettings {
         CleanupSettings {
             quarantine_enabled: true,
             quarantine_dir: None,
-            dry_run_default: true,
+            dry_run_default: false,
             require_confirmation: true,
             quarantine_size_warning_mb: 2_048,
         }

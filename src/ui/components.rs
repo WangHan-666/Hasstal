@@ -447,6 +447,8 @@ pub fn kv(ui: &mut egui::Ui, palette: &Palette, key: &str, value: impl Into<Stri
         );
         ui.label(egui::RichText::new(value.into()).color(palette.text));
     });
+    // Every caller sits in a grid: one pair per line, not one endless row.
+    ui.end_row();
 }
 
 /// Warning banner.

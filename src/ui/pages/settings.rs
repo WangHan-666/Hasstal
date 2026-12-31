@@ -63,6 +63,7 @@ pub fn show(app: &mut DeepApp, ui: &mut egui::Ui) {
                 "settings-language",
                 &mut draft.general.language,
                 vec![
+                    (Language::Indonesian, "Bahasa Indonesia".to_string()),
                     (Language::English, "English".to_string()),
                     (Language::SimplifiedChinese, "简体中文".to_string()),
                 ],

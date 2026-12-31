@@ -60,7 +60,17 @@ pub fn show(app: &mut DeepApp, ui: &mut egui::Ui) {
         return;
     }
 
-    choose(app, ui, &palette);
+    if app.deep.outcome.is_none() {
+        choose(app, ui, &palette);
+    } else if ui.button(tr("Back to program list")).clicked() {
+        app.deep.app = None;
+        app.deep.outcome = None;
+        app.deep.selected.clear();
+        app.deep.last_report = None;
+        app.deep.detail = None;
+        app.page = Page::Installed;
+        return;
+    }
 
     // Step 2: the recorded outcome.
     let mut outcome = app.deep.outcome.take();
@@ -100,6 +110,15 @@ pub fn show(app: &mut DeepApp, ui: &mut egui::Ui) {
         let report = outcome.leftovers.take();
         if let Some(report) = &report {
             section_title(ui, &palette, &tr("Leftovers found after the uninstall"));
+            if !outcome.removed() {
+                banner(
+                    ui,
+                    &palette,
+                    Icon::Warning,
+                    palette.warning,
+                    &tr("The program is still installed, so nothing is selected. Delete these files only if you are sure."),
+                );
+            }
             if let Some(progress) = app.deep.cleanup_progress.clone() {
                 if cleanup::cleanup_progress(ui, &palette, progress) {
                     app.cancel_cleanup(CleanupOrigin::Deep);

@@ -8,10 +8,9 @@ use egui_extras::{Column, TableBuilder};
 use crate::core::bulk_uninstall::{BulkItem, BulkState};
 use crate::core::uninstall::CommandTrust;
 use crate::models::application::InstalledApp;
-use crate::models::scan_result::ScanTarget;
 use crate::services::app_service::search;
 use crate::services::uninstall_service::UninstallService;
-use crate::utils::format::{display_timestamp, human_size};
+use crate::utils::format::human_size;
 
 use super::super::app::{DeepApp, Page};
 use super::super::components::{
@@ -20,16 +19,26 @@ use super::super::components::{
 use super::super::i18n::tr;
 use super::super::theme;
 
-const CELL: f32 = 26.0;
-const HEADERS: [&str; 7] = [
-    "",
-    "Application",
-    "Publisher",
-    "Version",
-    "Size",
-    "Type",
-    "Notes",
-];
+const CELL: f32 = 30.0;
+/// Sortable columns after the check box.
+const HEADERS: [&str; 5] = ["Name", "Version", "Size", "Installed on", "Publisher"];
+
+fn sort_apps(apps: &mut [&InstalledApp], (column, ascending): (usize, bool)) {
+    apps.sort_by_cached_key(|a| {
+        let lower = |text: &Option<String>| text.as_deref().unwrap_or_default().to_lowercase();
+        let (text, number) = match column {
+            1 => (lower(&a.version), 0),
+            2 => (String::new(), a.estimated_size.unwrap_or(0)),
+            3 => (lower(&a.install_date), 0),
+            4 => (lower(&a.publisher), 0),
+            _ => (String::new(), 0),
+        };
+        (text, number, a.name.to_lowercase())
+    });
+    if !ascending {
+        apps.reverse();
+    }
+}
 
 fn state_label(state: BulkState) -> &'static str {
     match state {
@@ -51,104 +60,95 @@ pub fn show(app: &mut DeepApp, ui: &mut egui::Ui) {
     let palette = app.palette;
     if let Some(items) = app.bulk_items.clone() {
         bulk_card(app, ui, &items);
-        ui.add_space(12.0);
+        ui.add_space(8.0);
     }
+    let selected_item = app
+        .installed_selected
+        .as_ref()
+        .and_then(|id| app.installed.iter().find(|a| &a.id == id))
+        .cloned();
+    // Technical details stay folded away until asked for.
+    if let Some(item) = selected_item {
+        egui::Panel::bottom("program-details").show(ui, |ui| {
+            egui::CollapsingHeader::new(format!("{}: {}", tr("Show details"), item.name))
+                .id_salt("program-details-header")
+                .show(ui, |ui| {
+                    egui::ScrollArea::vertical()
+                        .max_height(320.0)
+                        .show(ui, |ui| details(app, ui, &item));
+                });
+        });
+    }
+
     let hidden_before = app.show_hidden;
     let apps = std::mem::take(&mut app.installed);
-    let visible: Vec<&InstalledApp> = search(&apps, &app.installed_query)
+    let mut visible: Vec<&InstalledApp> = search(&apps, &app.installed_query)
         .into_iter()
         .filter(|a| app.show_hidden || !a.is_hidden_entry())
         .collect();
+    sort_apps(&mut visible, app.installed_sort);
     let running_bulk = app.bulk_running();
-    let busy = app.mutating();
-    let mut request_bulk = false;
+
     ui.horizontal_wrapped(|ui| {
-        ui.checkbox(&mut app.show_hidden, tr("Show hidden entries"));
-        ui.separator();
-        let all_selected =
-            !visible.is_empty() && visible.iter().all(|a| app.bulk_selection.contains(&a.id));
-        let text = if all_selected {
-            tr("Deselect all visible")
-        } else {
-            tr("Select all visible")
-        };
-        if ui
-            .add_enabled(
-                !visible.is_empty() && !running_bulk,
-                egui::Button::new(text),
-            )
-            .clicked()
-        {
-            for item in &visible {
-                if all_selected {
-                    app.bulk_selection.remove(&item.id);
-                } else {
-                    app.bulk_selection.insert(item.id.clone());
-                }
-            }
-        }
-        let count = app.bulk_selection.len();
-        if ui
-            .add_enabled(
-                count > 0 && !running_bulk,
-                egui::Button::new(tr("Deselect all")),
-            )
-            .clicked()
-        {
-            app.bulk_selection.clear();
-        }
-        ui.separator();
-        if ui
-            .add_enabled(
-                count > 0 && !busy && !running_bulk,
-                egui::Button::new(format!("{} ({count})", tr("Uninstall selected")))
-                    .fill(palette.danger),
-            )
-            .clicked()
-        {
-            request_bulk = true;
-        }
-        ui.separator();
-        let total = apps.len();
-        let shown = if visible.len() == total {
-            String::new()
-        } else {
-            format!(" ({} {})", total, tr("total"))
-        };
         ui.label(
-            RichText::new(format!("{} {}{shown}", visible.len(), tr("applications")))
+            RichText::new(format!("{} {}", visible.len(), tr("applications")))
                 .color(palette.text_dim),
         );
-        if let Some(at) = app.installed_at.as_deref() {
-            ui.label(
-                RichText::new(display_timestamp(at))
-                    .size(theme::FONT_SMALL)
-                    .color(palette.text_dim),
-            );
-        }
+        ui.checkbox(&mut app.show_hidden, tr("Show hidden entries"));
+        ui.label(
+            RichText::new(tr(
+                "Tip: double-click a program to uninstall it, right-click for more actions.",
+            ))
+            .size(theme::FONT_SMALL)
+            .color(palette.text_dim),
+        );
     });
 
     let mut selection: Option<String> = app.installed_selected.clone();
     let mut selection_changed = false;
+    let mut uninstall: Option<String> = None;
+    let mut open: Option<String> = None;
+    let mut sort = app.installed_sort;
     let rows = visible.len();
+    // Unchecked boxes need an outline to stand out on the striped rows.
+    ui.visuals_mut().widgets.inactive.bg_stroke = egui::Stroke::new(1.0, palette.text_dim);
     TableBuilder::new(ui)
         .id_salt("installed-table")
         .striped(true)
         .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
         .sense(egui::Sense::click())
         .column(Column::exact(28.0))
-        .column(Column::remainder().at_least(200.0))
-        .column(Column::initial(160.0).at_least(80.0).clip(true))
-        .column(Column::initial(80.0))
-        .column(Column::initial(80.0))
-        .column(Column::initial(70.0))
-        .column(Column::initial(170.0).clip(true))
+        .column(Column::remainder().at_least(240.0).clip(true))
+        .column(Column::initial(110.0).clip(true))
+        .column(Column::initial(90.0))
+        .column(Column::initial(110.0))
+        .column(Column::initial(220.0).at_least(80.0).clip(true))
         .auto_shrink([false, false])
-        .max_scroll_height(460.0)
-        .header(22.0, |mut header| {
-            for text in HEADERS {
+        .header(26.0, |mut header| {
+            header.col(|ui| {
+                let mut all = !visible.is_empty()
+                    && visible.iter().all(|a| app.bulk_selection.contains(&a.id));
+                if !running_bulk && check_cell(ui, &mut all) {
+                    for item in &visible {
+                        if all {
+                            app.bulk_selection.insert(item.id.clone());
+                        } else {
+                            app.bulk_selection.remove(&item.id);
+                        }
+                    }
+                }
+            });
+            for (column, text) in HEADERS.iter().enumerate() {
                 header.col(|ui| {
-                    ui.strong(RichText::new(tr(text)));
+                    let arrow = match sort {
+                        (c, true) if c == column => " ^",
+                        (c, false) if c == column => " v",
+                        _ => "",
+                    };
+                    let title = RichText::new(format!("{}{arrow}", tr(text))).strong();
+                    if ui.add(egui::Button::new(title).frame(false)).clicked() {
+                        sort = (column, sort.0 != column || !sort.1);
+                    }
                 });
             }
         })
@@ -169,55 +169,57 @@ pub fn show(app: &mut DeepApp, ui: &mut egui::Ui) {
                     }
                 });
                 row.col(|ui| {
-                    ui.horizontal(|ui| {
-                        app.draw_app_icon(ui, item, 18.0);
-                        ui.add(
-                            egui::Label::new(RichText::new(&item.name).color(palette.text))
-                                .selectable(false),
-                        );
-                    });
-                });
-                row.col(|ui| {
+                    app.draw_app_icon(ui, item, 20.0);
                     ui.add(
-                        egui::Label::new(
-                            RichText::new(item.publisher.as_deref().unwrap_or("-"))
-                                .color(palette.text_dim),
-                        )
-                        .selectable(false),
+                        egui::Label::new(RichText::new(&item.name).color(palette.text))
+                            .selectable(false),
                     );
-                });
-                row.col(|ui| {
-                    ui.label(item.version.as_deref().unwrap_or("-"));
-                });
-                row.col(|ui| {
-                    ui.label(
-                        item.estimated_size
-                            .map(|kb| format!("~{}", human_size(kb.saturating_mul(1024))))
-                            .unwrap_or_default(),
-                    );
-                });
-                row.col(|ui| {
-                    ui.add(egui::Label::new(tr(item.install_type.label())).selectable(false));
-                });
-                row.col(|ui| {
-                    if item.warnings.is_empty() {
-                        ui.label(RichText::new("—").color(palette.text_dim));
-                    } else {
+                    if !item.warnings.is_empty() {
                         let texts: Vec<String> =
                             item.warnings.iter().map(|w| warning_text(*w)).collect();
-                        let response = ui.add(
-                            egui::Label::new(
-                                RichText::new(texts[0].clone()).color(palette.warning),
-                            )
-                            .selectable(false),
-                        );
-                        response.on_hover_text(texts.join("\n"));
+                        super::super::components::icon(ui, Icon::Warning, 14.0, palette.warning)
+                            .on_hover_text(texts.join("\n"));
                     }
                 });
-                if row.response().clicked() {
+                let dim = |ui: &mut egui::Ui, text: String| {
+                    ui.add(
+                        egui::Label::new(RichText::new(text).color(palette.text_dim))
+                            .selectable(false),
+                    );
+                };
+                row.col(|ui| dim(ui, item.version.clone().unwrap_or_default()));
+                row.col(|ui| {
+                    let size = item.estimated_size.map(human_size);
+                    dim(ui, size.unwrap_or_default());
+                });
+                row.col(|ui| dim(ui, item.install_date.clone().unwrap_or_default()));
+                row.col(|ui| dim(ui, item.publisher.clone().unwrap_or_default()));
+                let response = row.response();
+                if response.clicked() || response.secondary_clicked() {
                     selection = Some(item.id.clone());
                     selection_changed = true;
                 }
+                if response.double_clicked() {
+                    uninstall = Some(item.id.clone());
+                }
+                response.context_menu(|ui| {
+                    if ui.button(tr("Uninstall")).clicked() {
+                        uninstall = Some(item.id.clone());
+                        ui.close();
+                    }
+                    let has_folder = item.install_location.is_some();
+                    if ui
+                        .add_enabled(has_folder, egui::Button::new(tr("Open program folder")))
+                        .clicked()
+                    {
+                        open = item.install_location_string();
+                        ui.close();
+                    }
+                    if ui.button(tr("Copy name")).clicked() {
+                        ui.ctx().copy_text(item.name.clone());
+                        ui.close();
+                    }
+                });
             });
         });
     if rows == 0 {
@@ -233,21 +235,18 @@ pub fn show(app: &mut DeepApp, ui: &mut egui::Ui) {
         );
     }
     app.installed = apps;
+    app.installed_sort = sort;
     if selection_changed {
         app.select_installed(selection);
     }
     if app.show_hidden != hidden_before {
         app.refresh_apps();
     }
-    if request_bulk {
-        app.request_bulk();
+    if let Some(path) = open {
+        app.open_folder(&path);
     }
-
-    let selected = app.installed_selected.clone();
-    if let Some(id) = selected {
-        if let Some(item) = app.installed.iter().find(|a| a.id == id).cloned() {
-            details(app, ui, &item);
-        }
+    if let Some(id) = uninstall {
+        app.request_uninstall(&id);
     }
 }
 
@@ -336,10 +335,6 @@ fn details(app: &mut DeepApp, ui: &mut egui::Ui, item: &InstalledApp) {
     let palette = app.palette;
     ui.add_space(10.0);
     let plan = UninstallService::plan(item, &app.deep_options());
-    let busy = app.mutating();
-    let mut uninstall = false;
-    let mut scan = false;
-    let mut open = false;
     let running = app.installed_running.len();
     let mut recheck = false;
     card(ui, &palette, "", |ui| {
@@ -391,12 +386,12 @@ fn details(app: &mut DeepApp, ui: &mut egui::Ui, item: &InstalledApp) {
                 if let Some(date) = &item.install_date {
                     kv(ui, &palette, "Installed on", date);
                 }
-                if let Some(kb) = item.estimated_size {
+                if let Some(bytes) = item.estimated_size {
                     kv(
                         ui,
                         &palette,
                         "Estimated size",
-                        format!("~{}", human_size(kb.saturating_mul(1024))),
+                        format!("~{}", human_size(bytes)),
                     );
                 }
                 if let Some(code) = &item.msi_product_code {
@@ -474,45 +469,8 @@ fn details(app: &mut DeepApp, ui: &mut egui::Ui, item: &InstalledApp) {
                     .color(palette.text_dim),
             );
         }
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if ui
-                .add_enabled(
-                    plan.is_runnable() && !busy,
-                    egui::Button::new(tr("Uninstall")).fill(palette.danger),
-                )
-                .clicked()
-            {
-                uninstall = true;
-            }
-            if ui
-                .add_enabled(!busy, egui::Button::new(tr("Scan for leftovers")))
-                .clicked()
-            {
-                scan = true;
-            }
-            if ui
-                .add_enabled(
-                    item.install_location.is_some(),
-                    egui::Button::new(tr("Open install folder")),
-                )
-                .clicked()
-            {
-                open = true;
-            }
-        });
     });
     if recheck {
         app.refresh_running();
-    }
-    if uninstall {
-        app.request_uninstall(&item.id);
-    }
-    if scan {
-        app.start_scan(ScanTarget::from_app(item));
-    }
-    if open {
-        let path = item.install_location_string().unwrap_or_default();
-        app.open_folder(&path);
     }
 }

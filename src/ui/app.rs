@@ -34,7 +34,7 @@ use crate::services::uninstall_service::{UninstallOutcome, UninstallProgress, Un
 use crate::services::Platform;
 use crate::utils::logger::LogHandle;
 
-use super::components::{banner, icon_button, search_field, Icon};
+use super::components::{banner, search_field, Icon};
 use super::i18n::{self, tr};
 use super::pages;
 use super::theme::{self, Palette};
@@ -83,7 +83,7 @@ impl Page {
     pub fn title(self) -> &'static str {
         match self {
             Page::Dashboard => "Dashboard",
-            Page::Installed => "Installed Applications",
+            Page::Installed => "Programs",
             Page::DeepUninstaller => "Deep Uninstaller",
             Page::Leftovers => "Leftover Scanner",
             Page::Components => "Windows Components",
@@ -132,8 +132,6 @@ pub enum Dialog {
         report: CleanupReport,
         session: Option<String>,
     },
-    /// Result of an uninstall run.
-    UninstallResult { outcome: Box<UninstallOutcome> },
 }
 
 /// What a confirmed dialog executes.
@@ -174,18 +172,19 @@ pub struct Toast {
     pub until: Instant,
 }
 
-/// Grouped navigation sections (Revo-style): a caption followed by its pages.
-const NAV_GROUPS: &[(&str, &[Page])] = &[
-    ("Overview", &[Page::Dashboard]),
-    (
-        "Uninstaller",
-        &[Page::Installed, Page::DeepUninstaller, Page::Leftovers],
-    ),
-    (
-        "System",
-        &[Page::Components, Page::Quarantine, Page::History],
-    ),
-    ("Settings", &[Page::Settings, Page::About]),
+/// Tabs shown directly in the toolbar; the other pages live under "More".
+const TABS: &[Page] = &[
+    Page::Installed,
+    Page::Leftovers,
+    Page::Quarantine,
+    Page::History,
+    Page::Settings,
+];
+const MORE: &[Page] = &[
+    Page::Dashboard,
+    Page::DeepUninstaller,
+    Page::Components,
+    Page::About,
 ];
 
 /// Filter for leftover tables.
@@ -287,6 +286,8 @@ pub struct DeepApp {
     pub installed_at: Option<String>,
     pub installed_query: String,
     pub installed_selected: Option<String>,
+    /// Program list sort: (column, ascending).
+    pub installed_sort: (usize, bool),
     /// Processes running from the selected application's folder (cached per selection).
     pub installed_running: Vec<String>,
     pub show_hidden: bool,
@@ -367,7 +368,8 @@ impl DeepState {
     pub fn new() -> Self {
         DeepState {
             app: None,
-            quiet: true,
+            // Show the program's own uninstaller window, like other uninstallers do.
+            quiet: false,
             elevated: false,
             allow_needs_review: false,
             job: None,
@@ -449,11 +451,12 @@ impl DeepApp {
             runner: Arc::new(TaskRunner::new()),
             settings,
             palette: Palette::dark(),
-            page: Page::Dashboard,
+            page: Page::Installed,
             installed: Vec::new(),
             installed_at: None,
             installed_query: String::new(),
             installed_selected: None,
+            installed_sort: (0, true),
             installed_running: Vec::new(),
             show_hidden: false,
             bulk_selection: HashSet::new(),
@@ -760,13 +763,17 @@ impl DeepApp {
         let count = names.len();
         let mut detail: Vec<String> = names.drain(..count.min(8)).collect();
         if count > 8 {
-            detail.push(format!("and {} more", count - 8));
+            detail.push(format!("+{} {}", count - 8, tr("more")));
         }
-        detail.push("Each application is uninstalled with its registered quiet command, one after another; applications without a usable command are skipped.".to_string());
-        detail.push("Every result is verified and recorded in the history; a leftover scan runs after each successful removal. No leftover is deleted automatically.".to_string());
+        detail.push(tr(
+            "Programs are uninstalled one by one without windows; those without a usable command are skipped.",
+        ));
+        detail.push(tr(
+            "Afterwards leftover files are scanned. Nothing else is deleted without your confirmation.",
+        ));
         self.confirm(
             "Bulk uninstall",
-            format!("Uninstall {count} applications?"),
+            tr("Uninstall {n} programs?").replace("{n}", &count.to_string()),
             detail,
             true,
             PendingAction::BulkUninstall,
@@ -812,7 +819,7 @@ impl DeepApp {
                 self.scan.job = Some(job);
                 self.scan.progress = Some(ScanPhase::Preparing);
                 self.page = Page::Leftovers;
-                self.toast("Scan started");
+                self.toast(tr("Scan started"));
             }
             Err(message) => self.toast_error(message),
         }
@@ -848,31 +855,32 @@ impl DeepApp {
         let plan = UninstallService::plan(&app, &self.deep_options());
         if !plan.is_runnable() {
             self.toast_error(format!(
-                "{} cannot be uninstalled automatically: {}",
+                "{} — {} {}",
                 app.name,
+                tr("Cannot be uninstalled automatically:"),
                 plan.blocked_reason.clone().unwrap_or_default()
             ));
             return;
         }
-        let mut detail = plan.warnings.clone();
-        detail.push(
-            if plan.quiet {
-                "The registered quiet command is used, so no window is shown."
-            } else {
-                "The uninstaller window is shown; follow its prompts."
-            }
-            .to_string(),
-        );
-        if plan.needs_elevation {
-            detail.push(
-                "Windows asks for administrator rights (UAC) before the uninstaller starts."
-                    .to_string(),
-            );
+        let mut detail = Vec::new();
+        if !self.uninstall.running_for(&app).is_empty() {
+            detail.push(tr("The program seems to be running; close it first."));
         }
-        detail.push("When the uninstaller exits the removal is verified and a leftover scan runs automatically. No leftover is deleted without a separate confirmation.".to_string());
+        detail.push(tr(if plan.quiet {
+            "The program is removed without showing a window."
+        } else {
+            "The program's own uninstaller will open; follow its steps."
+        }));
+        if plan.needs_elevation {
+            detail.push(tr("Windows will ask for administrator permission."));
+        }
+        detail.extend(plan.warnings.clone());
+        detail.push(tr(
+            "Afterwards leftover files are scanned. Nothing else is deleted without your confirmation.",
+        ));
         self.confirm(
             "Uninstall",
-            format!("Run the registered uninstaller of {}?", app.name),
+            tr("Uninstall {name}?").replace("{name}", &app.name),
             detail,
             false,
             PendingAction::StartUninstall {
@@ -1428,14 +1436,14 @@ impl DeepApp {
                         .as_ref()
                         .map(|r| r.items.len())
                         .unwrap_or(0);
+                    // Nothing is pre-selected while the program is still installed (for
+                    // example when its uninstaller was closed): those files are in use.
                     self.deep.selected = outcome
                         .leftovers
                         .as_ref()
+                        .filter(|_| removed)
                         .map(recommended_ids)
                         .unwrap_or_default();
-                    self.dialog = Some(Dialog::UninstallResult {
-                        outcome: Box::new(outcome.clone()),
-                    });
                     self.deep.outcome = Some(outcome);
                     self.deep.job = None;
                     self.deep.progress = None;
@@ -1444,11 +1452,14 @@ impl DeepApp {
                     self.leftover_targets();
                     self.page = Page::DeepUninstaller;
                     if removed {
-                        self.toast(format!("Uninstaller finished; the application was removed. Leftover candidates: {leftovers}."));
-                    } else {
-                        self.toast_warn(
-                            "The uninstaller finished but the application is still present.",
+                        self.toast(
+                            tr("Uninstall finished. Leftover candidates: {n}")
+                                .replace("{n}", &leftovers.to_string()),
                         );
+                    } else {
+                        self.toast_warn(tr(
+                            "The uninstaller finished but the application is still present.",
+                        ));
                     }
                 }
                 JobState::Failed(message) => {
@@ -1471,7 +1482,12 @@ impl DeepApp {
                 JobState::Running { progress } => self.deep.progress = progress,
                 JobState::Finished(report) => {
                     let count = report.items.len();
-                    self.deep.selected = recommended_ids(&report);
+                    let removed = self.deep.outcome.as_ref().is_some_and(|o| o.removed());
+                    self.deep.selected = if removed {
+                        recommended_ids(&report)
+                    } else {
+                        HashSet::new()
+                    };
                     if let Some(outcome) = self.deep.outcome.as_mut() {
                         outcome.leftovers = Some(report);
                     }
@@ -1700,35 +1716,18 @@ impl DeepApp {
     /// One frame: navigation, header, page, dialogs and toasts.
     pub fn frame(&mut self, ui: &mut egui::Ui) {
         let palette = self.palette;
-        let nav_frame = egui::Frame::new()
-            .fill(palette.surface)
-            .inner_margin(egui::Margin::same(0));
-        egui::Panel::left("navigation")
-            .exact_size(theme::SIDEBAR_WIDTH)
-            .frame(nav_frame)
-            .show(ui, |ui| {
-                self.sidebar(ui);
-            });
         let header_frame = egui::Frame::new()
             .fill(palette.surface)
-            .inner_margin(egui::Margin::symmetric(24, 10));
-        egui::Panel::top("header")
-            .exact_size(theme::HEADER_HEIGHT)
+            .inner_margin(egui::Margin::symmetric(16, 8));
+        egui::Panel::top("toolbar")
             .frame(header_frame)
             .show(ui, |ui| {
-                self.header(ui);
+                self.toolbar(ui);
             });
         let central = egui::Frame::new()
             .fill(palette.background)
-            .inner_margin(egui::Margin::same(24));
-        egui::CentralPanel::default().frame(central).show(ui, |ui| {
-            ui.add_space(2.0);
-            self.command_bar(ui);
-            ui.add_space(6.0);
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
-                .show(ui, |ui| self.page(ui));
-        });
+            .inner_margin(egui::Margin::same(14));
+        // The status strip is added before the central panel so that it keeps its room.
         let status_frame = egui::Frame::new()
             .fill(palette.surface)
             .inner_margin(egui::Margin::symmetric(24, 4));
@@ -1799,6 +1798,18 @@ impl DeepApp {
                     });
                 });
             });
+        egui::CentralPanel::default().frame(central).show(ui, |ui| {
+            if matches!(self.page, Page::Installed) {
+                // The program list scrolls by itself and fills the window.
+                self.page(ui);
+            } else {
+                self.command_bar(ui);
+                ui.add_space(6.0);
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| self.page(ui));
+            }
+        });
         let ctx = ui.ctx().clone();
         self.show_dialogs(&ctx);
         self.show_toasts(&ctx);
@@ -1820,24 +1831,6 @@ impl DeepApp {
                     }
                     if command_button(ui, &palette, Icon::Scan, "Leftover scanner", true, false) {
                         navigate = Some(Page::Leftovers);
-                    }
-                }
-                Page::Installed => {
-                    let selected = self.installed_selected.clone();
-                    if command_button(
-                        ui,
-                        &palette,
-                        Icon::Uninstall,
-                        "Uninstall selected",
-                        selected.is_some(),
-                        true,
-                    ) {
-                        if let Some(id) = selected {
-                            self.request_uninstall(&id);
-                        }
-                    }
-                    if command_button(ui, &palette, Icon::Refresh, "Refresh", true, false) {
-                        self.refresh_apps();
                     }
                 }
                 Page::Leftovers => {
@@ -1949,7 +1942,7 @@ impl DeepApp {
                         );
                     }
                 }
-                Page::DeepUninstaller | Page::Settings | Page::About => {}
+                Page::Installed | Page::DeepUninstaller | Page::Settings | Page::About => {}
             }
         });
         if let Some(page) = navigate {
@@ -1958,195 +1951,107 @@ impl DeepApp {
         }
     }
 
-    fn sidebar(&mut self, ui: &mut egui::Ui) {
+    /// Big action buttons on the left, page tabs on the right (Revo-style).
+    fn toolbar(&mut self, ui: &mut egui::Ui) {
         let palette = self.palette;
-        ui.add_space(20.0);
-        ui.horizontal(|ui| {
-            ui.add_space(18.0);
-            let (rect, _) = ui.allocate_exact_size(Vec2::splat(30.0), egui::Sense::hover());
-            Icon::Shield.paint(ui, rect, palette.accent);
-            ui.label(
-                egui::RichText::new(crate::APP_NAME)
-                    .size(16.5)
-                    .strong()
-                    .color(palette.text),
-            );
-        });
-        ui.add_space(16.0);
+        let selected = self
+            .installed_selected
+            .as_ref()
+            .and_then(|id| self.find_app(id));
+        let checked = self.bulk_selection.len();
+        let idle = !self.mutating() && !self.bulk_running();
         let mut navigate: Option<Page> = None;
-        for (caption, pages) in NAV_GROUPS {
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                ui.add_space(18.0);
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(tr(caption))
-                            .size(theme::FONT_SMALL)
-                            .strong()
-                            .color(palette.text_dim),
-                    )
-                    .selectable(false),
-                );
-            });
-            ui.add_space(4.0);
-            for page in *pages {
-                let selected = self.page == *page;
-                let id = ui.make_persistent_id(("navigation", page));
-                let hovered = !selected && ui.ctx().read_response(id).is_some_and(|r| r.hovered());
-                let fill = if selected {
-                    palette.accent.gamma_multiply(0.22)
-                } else if hovered {
-                    palette.surface_alt
-                } else {
-                    Color32::TRANSPARENT
-                };
-                let frame = egui::Frame::new()
-                    .fill(fill)
-                    .corner_radius(egui::CornerRadius::same(10))
-                    .inner_margin(egui::Margin::symmetric(14, 10));
-                let response = frame
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            let (rect, _) =
-                                ui.allocate_exact_size(Vec2::splat(18.0), egui::Sense::hover());
-                            page.icon().paint(
-                                ui,
-                                rect,
-                                if selected {
-                                    palette.accent_text
-                                } else {
-                                    palette.text_dim
-                                },
-                            );
-                            let label = egui::RichText::new(tr(page.title()))
-                                .size(theme::FONT_BODY)
-                                .color(if selected {
-                                    palette.text
-                                } else {
-                                    palette.text_dim
-                                });
-                            ui.add(egui::Label::new(label).selectable(false));
-                        });
-                    })
-                    .response;
-                if selected {
-                    let rect = response.rect;
-                    ui.painter().rect_filled(
-                        egui::Rect::from_min_size(
-                            egui::pos2(rect.left(), rect.center().y - 10.0),
-                            Vec2::new(3.0, 20.0),
-                        ),
-                        egui::CornerRadius::same(2),
-                        palette.accent,
-                    );
-                }
-                let response = ui
-                    .interact(response.rect, id, egui::Sense::click())
-                    .on_hover_cursor(egui::CursorIcon::PointingHand);
-                if response.clicked() {
+        let mut uninstall = false;
+        let mut open = false;
+        let mut refresh = false;
+        ui.horizontal_wrapped(|ui| {
+            let label = if checked > 1 {
+                format!("{} ({checked})", tr("Uninstall"))
+            } else {
+                tr("Uninstall")
+            };
+            let can_uninstall = idle && (checked > 0 || selected.is_some());
+            uninstall = tool_button(ui, &palette, Icon::Trash, &label, can_uninstall, true);
+            let has_folder = selected
+                .as_ref()
+                .is_some_and(|a| a.install_location.is_some());
+            let text = tr("Open folder");
+            open = tool_button(ui, &palette, Icon::Folder, &text, has_folder, false);
+            refresh = tool_button(ui, &palette, Icon::Refresh, &tr("Refresh"), true, false);
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(8.0);
+            for page in TABS {
+                let active = self.page == *page;
+                let text = tr(page.title());
+                if tab_button(ui, &palette, page.icon(), &text, active) {
                     navigate = Some(*page);
                 }
             }
+            ui.menu_button(tr("More"), |ui| {
+                for page in MORE {
+                    if ui
+                        .selectable_label(self.page == *page, tr(page.title()))
+                        .clicked()
+                    {
+                        navigate = Some(*page);
+                        ui.close();
+                    }
+                }
+            });
+            if self.busy() {
+                ui.add(egui::Spinner::new().size(15.0));
+                ui.label(tr("Working..."));
+            }
+        });
+        if self.page == Page::Installed {
+            ui.add_space(6.0);
+            search_field(ui, &mut self.installed_query, &palette);
+        }
+
+        if uninstall {
+            self.uninstall_chosen();
+        }
+        if let Some(app) = selected {
+            if open {
+                let path = app.install_location_string().unwrap_or_default();
+                self.open_folder(&path);
+            }
+        }
+        if refresh {
+            self.refresh_apps();
+            self.load_history();
+            if self.components_state.loaded_at.is_some() {
+                self.load_components();
+            }
+            if self.page == Page::Leftovers {
+                self.leftover_targets();
+                self.load_orphans();
+            }
+            self.toast(tr("Refreshed"));
         }
         if let Some(page) = navigate {
             self.page = page;
             self.page_entered();
         }
-        ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ui.add_space(16.0);
-                let color = if self.elevated() {
-                    palette.warning
-                } else {
-                    palette.text_dim
-                };
-                let (rect, _) = ui.allocate_exact_size(Vec2::splat(16.0), egui::Sense::hover());
-                Icon::Shield.paint(ui, rect, color);
-                let status = if self.elevated() {
-                    "Running as administrator"
-                } else {
-                    "Running with standard rights"
-                };
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(tr(status))
-                            .size(theme::FONT_SMALL)
-                            .color(palette.text_dim),
-                    )
-                    .selectable(false),
-                );
-            });
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.add_space(16.0);
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(format!("v{}", crate::VERSION))
-                            .size(theme::FONT_SMALL)
-                            .color(palette.text_dim),
-                    )
-                    .selectable(false),
-                );
-            });
-            ui.add_space(12.0);
-        });
     }
 
-    fn header(&mut self, ui: &mut egui::Ui) {
-        let palette = self.palette;
-        let busy = self.busy();
-        ui.horizontal(|ui| {
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(tr(self.page.title()))
-                        .size(20.0)
-                        .strong()
-                        .color(palette.text),
-                )
-                .selectable(false),
-            );
-            if busy {
-                ui.add_space(8.0);
-                ui.add(egui::Spinner::new().size(15.0));
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(tr("Working..."))
-                            .size(theme::FONT_SMALL)
-                            .color(palette.text_dim),
-                    )
-                    .selectable(false),
-                );
+    /// Uninstall the checked programs, or the highlighted one when fewer than two are checked.
+    pub fn uninstall_chosen(&mut self) {
+        match self.bulk_selection.len() {
+            0 => {
+                if let Some(id) = self.installed_selected.clone() {
+                    self.request_uninstall(&id);
+                }
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if icon_button(ui, Icon::Settings, "Settings", palette.text_dim).clicked() {
-                    self.page = Page::Settings;
-                    self.page_entered();
+            1 => {
+                if let Some(id) = self.bulk_selection.iter().next().cloned() {
+                    self.select_installed(Some(id.clone()));
+                    self.request_uninstall(&id);
                 }
-                if icon_button(ui, Icon::Refresh, "Refresh", palette.text_dim).clicked() {
-                    self.refresh_apps();
-                    self.load_history();
-                    self.load_components();
-                    self.toast("Refreshed");
-                }
-                ui.add_space(4.0);
-                let before = self.installed_query.clone();
-                search_field(ui, &mut self.installed_query, &palette);
-                if self.installed_query != before && self.page != Page::Installed {
-                    self.page = Page::Installed;
-                    self.page_entered();
-                }
-            });
-        });
-        // Hairline under the header separates it from the page without a hard border.
-        let clip = ui.clip_rect();
-        ui.painter().line_segment(
-            [
-                egui::pos2(clip.left(), clip.bottom() - 0.5),
-                egui::pos2(clip.right(), clip.bottom() - 0.5),
-            ],
-            theme::hairline(&palette),
-        );
+            }
+            _ => self.request_bulk(),
+        }
     }
 
     fn page(&mut self, ui: &mut egui::Ui) {
@@ -2399,27 +2304,6 @@ impl DeepApp {
                     self.dialog = None;
                 }
             }
-            Dialog::UninstallResult { outcome } => {
-                let mut open = true;
-                let mut close = false;
-                egui::Window::new(tr("Results"))
-                    .id(egui::Id::unique("uninstall-result"))
-                    .collapsible(false)
-                    .resizable(true)
-                    .order(egui::Order::Foreground)
-                    .default_pos(egui::pos2(120.0, 120.0))
-                    .open(&mut open)
-                    .show(ctx, |ui| {
-                        pages::deep::outcome_summary(ui, &palette, &outcome);
-                        if ui.add(egui::Button::new(tr("Close"))).clicked() {
-                            close = true;
-                        }
-                    });
-                if close || !open {
-                    self.dialog = None;
-                    self.page = Page::DeepUninstaller;
-                }
-            }
         }
     }
 
@@ -2610,6 +2494,70 @@ fn command_button(
             Vec2::splat(15.0),
         ),
         icon_color,
+    );
+    response.clicked()
+}
+
+/// Large toolbar button: icon above its label.
+fn tool_button(
+    ui: &mut egui::Ui,
+    palette: &Palette,
+    icon: Icon,
+    label: &str,
+    enabled: bool,
+    primary: bool,
+) -> bool {
+    let color = if !enabled {
+        palette.text_dim
+    } else if primary {
+        Color32::WHITE
+    } else {
+        palette.text
+    };
+    let fill = if primary && enabled {
+        palette.accent
+    } else {
+        palette.surface_alt
+    };
+    let text = egui::RichText::new(format!("\n{label}")).color(color);
+    let response = ui.add_enabled(
+        enabled,
+        egui::Button::new(text)
+            .fill(fill)
+            .min_size(Vec2::new(96.0, 54.0)),
+    );
+    let center = egui::pos2(response.rect.center().x, response.rect.top() + 17.0);
+    icon.paint(
+        ui,
+        egui::Rect::from_center_size(center, Vec2::splat(20.0)),
+        color,
+    );
+    response.clicked()
+}
+
+/// Toolbar tab that opens a page.
+fn tab_button(ui: &mut egui::Ui, palette: &Palette, icon: Icon, label: &str, active: bool) -> bool {
+    let color = if active {
+        palette.accent_text
+    } else {
+        palette.text_dim
+    };
+    let text = egui::RichText::new(format!("\n{label}")).color(color);
+    let fill = if active {
+        palette.accent.gamma_multiply(0.22)
+    } else {
+        Color32::TRANSPARENT
+    };
+    let response = ui.add(
+        egui::Button::new(text)
+            .fill(fill)
+            .min_size(Vec2::new(72.0, 54.0)),
+    );
+    let center = egui::pos2(response.rect.center().x, response.rect.top() + 17.0);
+    icon.paint(
+        ui,
+        egui::Rect::from_center_size(center, Vec2::splat(19.0)),
+        color,
     );
     response.clicked()
 }
